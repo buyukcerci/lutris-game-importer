@@ -53,8 +53,14 @@ The app then runs inside Lutris' Flatpak, so it sees what Lutris sees:
 
 ## Good to know
 
-- The name, `.exe` and arguments of GOG games are read from their `goggame-*.info` file. For other games,
-  the `.exe` is guessed from its name, location and size.
+- The name, `.exe` and arguments of a game are read from what its store recorded when it was installed:
+  - **GOG:** the `goggame-*.info` file in the game's folder.
+  - **Epic:** the list of Legendary or Heroic, the `.egstore` folder that the Epic Games Launcher keeps in the
+    game's folder, and the launcher's own list if the game is in the same Wine prefix as the launcher.
+  - **itch.io:** the receipt that the itch app keeps in the game's `.itch` folder, and the game's `.itch.toml`
+    file if its developer made one.
+
+  For other games, or if a store's records don't say, the `.exe` is guessed from its name, location and size.
 - Every game has its own Wine prefix, in `~/Games/Prefixes/<game>` by default. Save games are usually in there.
 - With the `proton-cachyos-slr` package, games use new Proton versions as your system is updated.
 - A game that is already in Lutris isn't added twice. If you tick it anyway, only its Proton version and
@@ -77,4 +83,5 @@ to e.g. `de.json` and translate the texts; no code needs to change. The tests ch
 `scanner.py` finds the games and `backend.py` adds them to Lutris. `system.py` knows the distributions and
 whether Lutris is a Flatpak; `install.sh` uses it too. `gui.py` is the window, with the settings in
 `settings_page.py` and shared widgets in `widgets.py`. `settings.py` stores the settings and `i18n.py` loads the
-translations. Run the tests with `python3 -m unittest`.
+translations. Run the tests with `python3 -m unittest`; GitHub runs them too, on every push and pull
+request.
