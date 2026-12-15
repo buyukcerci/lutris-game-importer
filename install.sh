@@ -61,7 +61,12 @@ else
         echo "Lutris was not found." >&2
     fi
     if command -v python3 >/dev/null 2>&1; then
-        echo "Install a recent one first: $(system lutris-hint)" >&2
+        hint=$(system lutris-hint)
+        echo "Install a recent one first: $hint" >&2
+        if [ -n "$native_version" ] && [ "$hint" != "flatpak install flathub $flatpak_id" ]; then
+            # The distribution's package may still be too old on some releases and derivatives
+            echo "If your distribution has no newer Lutris, use its Flatpak: flatpak install flathub $flatpak_id" >&2
+        fi
     else
         echo "Install a recent one first: flatpak install flathub $flatpak_id" >&2
     fi

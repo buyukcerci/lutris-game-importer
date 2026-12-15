@@ -26,7 +26,8 @@ Then run:
 
 This adds a launcher to the desktop and the application menu. Run `install.sh` again if you move this folder.
 It uses the system's Lutris if it is recent enough, and the Flatpak otherwise; with both, `./install.sh --native`
-or `./install.sh --flatpak` picks one. If Lutris is missing or too old, it tells you the command to install it.
+or `./install.sh --flatpak` picks one. If Lutris is missing or too old, it tells you the command to install it, and offers the Flatpak when your
+distribution's Lutris is too old.
 
 You also need a Proton version that Lutris can use, such as Proton-CachyOS (`proton-cachyos-slr` in the CachyOS
 repositories), GE-Proton, which Lutris can download, or one installed by Steam. The app uses the latest

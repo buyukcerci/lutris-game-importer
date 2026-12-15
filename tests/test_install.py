@@ -84,6 +84,8 @@ class InstallScriptTest(unittest.TestCase):
         result = self.run_script()
         self.assertEqual(result.returncode, 1)
         self.assertIn("Lutris 0.5.19 is too old", result.stderr)
+        # Offered whatever the distribution, in case its package is too old as well
+        self.assertIn("flatpak install flathub net.lutris.Lutris", result.stderr)
 
     def test_no_lutris(self):
         result = self.run_script()

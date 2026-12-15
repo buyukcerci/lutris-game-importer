@@ -33,6 +33,7 @@
   "lutris_unusable": "Lutris can't be used",
   "lutris_unusable_details": "Lutris {required} or newer is needed, from your distribution or as a Flatpak: {command}",
   "lutris_too_old": "The installed Lutris is version {version}.",
+  "lutris_flatpak_alternative": "If your distribution has no newer Lutris, use its Flatpak: {command}",
   "section_general": "General",
   "section_games": "Games",
   "section_shortcuts": "Shortcuts",
