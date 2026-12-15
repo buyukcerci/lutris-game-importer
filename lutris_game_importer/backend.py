@@ -1,0 +1,209 @@
+"""Add games to Lutris, using Lutris' own modules so that the result is the same as
+with its 'Add locally installed game' dialog."""
+
+from __future__ import annotations
+
+import os
+import re
+import shutil
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+
+# Lutris locates its data files relative to the first entry of sys.path, so it has to be
+# the one that the 'lutris' command puts there. Nothing is imported from this folder.
+_lutris_bin = os.path.dirname(os.path.realpath(shutil.which("lutris") or "/usr/bin/lutris"))
+sys.path.insert(0, os.path.normpath(os.path.join(_lutris_bin, "../lib/lutris")))
+
+from gi.repository import Gio, GLib  # noqa: E402
+from lutris import settings  # noqa: E402
+from lutris.config import LutrisConfig, make_game_config_id  # noqa: E402
+from lutris.database import games as games_db  # noqa: E402
+from lutris.database.schema import syncdb  # noqa: E402
+from lutris.game import Game  # noqa: E402
+from lutris.services.lutris import sync_media  # noqa: E402
+from lutris.startup import init_dirs  # noqa: E402
+from lutris.util import xdgshortcuts  # noqa: E402
+from lutris.util.resources import get_icon_path  # noqa: E402
+from lutris.util.strings import slugify  # noqa: E402
+from lutris.util.wine import proton  # noqa: E402
+from lutris.util.wine.wine import clear_wine_version_cache  # noqa: E402
+from PIL import Image  # noqa: E402
+
+from .i18n import t  # noqa: E402
+from .scanner import Executable, GameCandidate  # noqa: E402
+
+# Every game gets its own Wine prefix in here; this is where Windows save games end up.
+PREFIXES_DIR = Path.home() / "Games" / "Prefixes"
+
+
+class BackendError(Exception):
+    """A problem to show to the user."""
+
+
+@dataclass
+class ProtonVersion:
+    name: str  # as Lutris knows it
+    build: str  # e.g. 11.0-20261015
+
+
+def initialize() -> None:
+    """Create Lutris' folders and database if Lutris has never been started."""
+    if not os.path.exists(settings.DB_PATH):
+        init_dirs()
+        syncdb()
+    for directory in (settings.GAME_CONFIG_DIR, settings.ICON_PATH, settings.CACHE_DIR):
+        os.makedirs(directory, exist_ok=True)
+
+
+def find_latest_cachyos_proton() -> ProtonVersion | None:
+    """Return the newest Proton-CachyOS that Lutris can use, or None without any."""
+    clear_wine_version_cache()
+    candidates = []
+    for name, path in proton.get_proton_versions().items():
+        if "cachyos" not in name.lower() or not proton.get_proton_wine_files_dir(name):
+            continue
+        try:
+            text = Path(path, "version").read_text(encoding="utf-8")
+        except OSError:
+            text = ""
+        # Builds are named after their date: "1792530497 cachyos-11.0-20261015-slr"
+        match = re.search(r"(\d+(?:\.\d+)*)-(\d{8})", text) or re.search(r"(\d+(?:\.\d+)*)-(\d{8})", name)
+        base, date = match.groups() if match else ("0", "0")
+        # The package from the repositories has a fixed name, so games using it follow its updates
+        is_package = name == "proton-cachyos-slr"
+        key = (int(date), [int(part) for part in base.split(".")], is_package)
+        candidates.append((key, ProtonVersion(name, f"{base}-{date}" if match else name)))
+    return max(candidates, key=lambda candidate: candidate[0])[1] if candidates else None
+
+
+def find_existing_game(candidate: GameCandidate) -> str | None:
+    """Return the Lutris ID of an installed game that runs from the candidate's folder."""
+    directory = candidate.directory.resolve()
+    for db_game in games_db.get_games(filters={"installed": 1}):
+        if not db_game.get("configpath"):
+            continue
+        config = LutrisConfig(runner_slug=db_game["runner"], game_config_id=db_game["configpath"])
+        exe = config.game_level.get("game", {}).get("exe")
+        if not exe:
+            continue
+        exe_path = Path(db_game.get("directory") or "", exe).expanduser()
+        if exe_path.is_absolute() and exe_path.resolve().is_relative_to(directory):
+            return db_game["id"]
+    return None
+
+
+def install_game(candidate: GameCandidate, executable: Executable, proton_version: ProtonVersion) -> Game:
+    """Add a game to Lutris and put its icon on the desktop. If the game is there already,
+    only its Proton version is updated and a missing desktop icon restored."""
+    existing_id = find_existing_game(candidate)
+    if existing_id:
+        game = Game(existing_id)
+        if game.runner_name != "wine":
+            raise BackendError(t("other_runner", runner=game.runner_name))
+        game.config.raw_runner_config["version"] = proton_version.name
+        game.save()
+    else:
+        game = _add_game(candidate, executable, proton_version)
+
+    _save_icon(game, candidate)
+    create_desktop_icon(game)
+    return game
+
+
+def _add_game(candidate: GameCandidate, executable: Executable, proton_version: ProtonVersion) -> Game:
+    slug = _unique_slug(candidate.name)
+    PREFIXES_DIR.mkdir(parents=True, exist_ok=True)  # Lutris only creates the prefix itself
+    config = LutrisConfig(runner_slug="wine", game_config_id=_unique_config_id(slug))
+    config.raw_game_config["exe"] = str(executable.path)
+    config.raw_game_config["prefix"] = str(PREFIXES_DIR / slug)
+    if executable.args:
+        config.raw_game_config["args"] = executable.args
+    if executable.working_dir:
+        config.raw_game_config["working_dir"] = str(executable.working_dir)
+    config.raw_runner_config["version"] = proton_version.name
+
+    game = Game()
+    game.name = candidate.name
+    game.slug = slug
+    game.runner_name = "wine"
+    game.is_installed = True
+    game.config = config
+    game.save()
+    return game
+
+
+def _unique_slug(name: str) -> str:
+    """The slug names the game's icon and prefix, so two games must not share one. A game
+    that was uninstalled in Lutris but is still in its library is taken over, however."""
+    base = slug = slugify(name)
+    number = 2
+    while any(game["installed"] for game in games_db.get_games_by_slug(slug)):
+        slug = f"{base}-{number}"
+        number += 1
+    return slug
+
+
+def _unique_config_id(slug: str) -> str:
+    config_id = make_game_config_id(slug)
+    name, timestamp = config_id.rsplit("-", 1)
+    while os.path.exists(os.path.join(settings.GAME_CONFIG_DIR, f"{config_id}.yml")):
+        timestamp = str(int(timestamp) + 1)
+        config_id = f"{name}-{timestamp}"
+    return config_id
+
+
+def _save_icon(game: Game, candidate: GameCandidate) -> None:
+    """Save the game's icon where Lutris looks for it, unless it has one."""
+    icon_path = get_icon_path(game.slug)
+    if os.path.exists(icon_path):
+        return
+    # GOG ships an icon with its games, which beats that of e.g. DOSBox
+    gog_icon = candidate.directory / f"goggame-{candidate.gog_id}.ico"
+    if candidate.gog_id and gog_icon.is_file():
+        try:
+            with Image.open(gog_icon) as image:
+                image.convert("RGBA").resize((128, 128), Image.Resampling.LANCZOS).save(icon_path)
+            return
+        except (OSError, ValueError):
+            Path(icon_path).unlink(missing_ok=True)
+    game.runner.extract_icon(game.slug)
+
+
+def create_desktop_icon(game: Game) -> Path:
+    """Create the same desktop shortcut that Lutris would, but ready to be used in Plasma."""
+    xdgshortcuts.create_launcher(game.slug, game.id, game.name, desktop=True)
+    path = Path(xdgshortcuts.get_launcher_path(game.slug, game.id))
+
+    # Lutris refers to the icon by name, which desktops may not find until their icon
+    # cache is refreshed. Games without an icon would get a blank one.
+    icon_path = get_icon_path(game.slug)
+    icon = icon_path if os.path.exists(icon_path) else "net.lutris.Lutris"
+    content = path.read_text(encoding="utf-8")
+    content = re.sub(r"^Icon=.*$", lambda _match: f"Icon={icon}", content, count=1, flags=re.MULTILINE)
+    path.write_text(content.lstrip(), encoding="utf-8")
+
+    path.chmod(0o755)  # Plasma asks for confirmation on every start otherwise
+    return path
+
+
+def download_artwork(games: list[Game]) -> None:
+    """Fetch missing banners and covers from lutris.net, as Lutris does for games added by hand."""
+    sync_media({game.slug for game in games})
+
+
+def is_lutris_running() -> bool:
+    """True if Lutris is open; it won't show the new games until it is restarted."""
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        reply = bus.call_sync(
+            "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner",
+            GLib.Variant("(s)", ("net.lutris.Lutris",)), None, Gio.DBusCallFlags.NONE, 1000,
+        )  # fmt: skip
+        return reply.unpack()[0]
+    except GLib.Error:
+        return False
