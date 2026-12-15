@@ -114,7 +114,8 @@ class SettingsPage(Gtk.ScrolledWindow):
         """Return the labels of the Proton versions and the one to select."""
         versions = self.backend.list_proton_versions()
         latest = self.backend.find_proton("")
-        choices = {"": t("proton_latest", build=latest.build) if latest else t("proton_latest_missing")}
+        # Without a build, e.g. if its version file says none, the name tells which one it is
+        choices = {"": t("proton_latest", build=latest.build or latest.name) if latest else t("proton_latest_missing")}
         choices |= {version.name: version.label for version in versions}
         # A version that was removed is replaced by the latest Proton-CachyOS
         return choices, self.settings.proton if self.settings.proton in choices else ""
