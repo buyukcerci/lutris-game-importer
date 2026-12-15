@@ -291,7 +291,8 @@ def _read_egl_items(directory: Path, guids: set[str]) -> list[dict]:
             continue
         if not isinstance(item, dict) or str(item.get("InstallationGuid") or "").lower() not in guids:
             continue
-        if item.get("bIsIncompleteInstall") or item.get("MainGameAppName", item.get("AppName")) != item.get("AppName"):
+        main_game = item.get("MainGameAppName")  # empty or missing for a base game in some records
+        if item.get("bIsIncompleteInstall") or (main_game and main_game != item.get("AppName")):
             continue  # unfinished, or DLC
         items.append(item)
     return items
