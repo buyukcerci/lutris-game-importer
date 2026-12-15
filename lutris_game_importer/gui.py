@@ -18,7 +18,7 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
-from . import APP_ID, APP_NAME, i18n  # noqa: E402
+from . import APP_ID, APP_NAME, i18n, presentation  # noqa: E402
 from .i18n import t  # noqa: E402
 from .scanner import Executable, GameCandidate, find_games  # noqa: E402
 from .settings import Settings  # noqa: E402
@@ -44,6 +44,15 @@ CSS = b"""
 # The pages of the window
 GAMES_PAGE = "games"
 SETTINGS_PAGE = "settings"
+
+# The buttons of the message shown after adding games
+RESPONSE_OPEN_LUTRIS = 1
+
+MESSAGE_TYPES = {
+    presentation.INFO: Gtk.MessageType.INFO,
+    presentation.WARNING: Gtk.MessageType.WARNING,
+    presentation.ERROR: Gtk.MessageType.ERROR,
+}
 
 
 def run_async(work: Callable, on_done: Callable) -> None:
@@ -194,6 +203,15 @@ class MainWindow(Gtk.ApplicationWindow):
         frame.add(games_box)
         content.pack_start(frame, True, True, 0)
 
+        # What came of adding the games, until the next scan
+        self.result_bar = Gtk.InfoBar(show_close_button=True, revealed=False, no_show_all=True)
+        self.result_label = Gtk.Label(xalign=0, wrap=True)
+        self.result_label.show()
+        self.result_bar.get_content_area().add(self.result_label)
+        self.open_lutris_button = self.result_bar.add_button(t("open_lutris"), RESPONSE_OPEN_LUTRIS)
+        self.result_bar.connect("response", self.on_result_response)
+        content.pack_start(self.result_bar, False, False, 0)
+
         self.install_button = Gtk.Button(label=t("install"), sensitive=False)
         self.install_button.set_size_request(-1, 44)
         self.install_button.get_style_context().add_class("suggested-action")
@@ -291,6 +309,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.folder_entry.set_text(str(folder))
         for row in self.rows:
             row.destroy()
+        self.hide_result()
         self.placeholder.set_text(t("scanning"))
         self.set_busy(True)
 
@@ -348,18 +367,34 @@ class MainWindow(Gtk.ApplicationWindow):
         run_async(lambda: self.backend.install_game(row.game, executable, proton_version, settings), on_done)
 
     def on_install_done(self, settings: Settings, installed: list, failures: int) -> None:
-        parts = [t("installed_count", count=len(installed))] if installed else []
-        if installed and settings.desktop_shortcuts:
-            parts.append(t("shortcuts_on_desktop"))
-        if failures:
-            parts.append(t("failed_count", count=failures))
-        if installed and self.backend.is_lutris_running():
-            parts.append(t("restart_lutris"))
-        self.status.set_text(" ".join(parts))
+        lutris_running = bool(installed) and self.backend.is_lutris_running()
+        summary = presentation.install_summary(len(installed), failures, settings.desktop_shortcuts, lutris_running)
+        self.show_result(summary, can_open_lutris=bool(installed) and not lutris_running)
+        self.refresh_proton()  # shows the runner again in place of "Adding to Lutris…"
         self.set_busy(False)
         if installed and settings.download_artwork:
             # Just decoration, so there's no need to wait for it or to report a failure
             run_async(lambda: self.backend.download_artwork(installed), lambda _result, _error: None)
+
+
+    # --- The result ---
+
+    def show_result(self, summary: presentation.Summary, can_open_lutris: bool) -> None:
+        self.result_bar.set_message_type(MESSAGE_TYPES[summary.kind])
+        self.result_label.set_text(summary.text)
+        self.open_lutris_button.set_visible(can_open_lutris and self.backend.can_open_lutris())
+        self.result_bar.show()
+        self.result_bar.set_revealed(True)
+
+    def hide_result(self) -> None:
+        self.result_bar.set_revealed(False)
+        self.result_bar.hide()
+
+    def on_result_response(self, _bar: Gtk.InfoBar, response: int) -> None:
+        if response == RESPONSE_OPEN_LUTRIS:
+            if not self.backend.open_lutris():
+                logger.warning("Lutris couldn't be opened")
+        self.hide_result()
 
 
 class App(Gtk.Application):
