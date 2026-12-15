@@ -37,6 +37,24 @@ CSS = b"""
 .select-all check {
     margin-left: 0;  /* aligns it with those in the rows, which have no label */
 }
+.status-badge {
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: smaller;
+    font-weight: bold;
+}
+.status-badge.neutral {
+    background-color: alpha(@theme_fg_color, 0.1);
+}
+/* White on these is easy to read in light and dark themes alike */
+.status-badge.success {
+    background-color: #26a269;
+    color: #ffffff;
+}
+.status-badge.error {
+    background-color: #c01c28;
+    color: #ffffff;
+}
 .rename-button {
     padding: 0 4px;  /* as high as the name next to it, so that the row keeps its height */
     min-height: 0;
@@ -51,6 +69,12 @@ SETTINGS_PAGE = "settings"
 # The buttons of the message shown after adding games
 RESPONSE_OPEN_LUTRIS = 1
 RESPONSE_RETRY = 2
+
+# The kinds of badges that show what became of a game
+NEUTRAL = "neutral"
+SUCCESS = "success"
+ERROR = "error"
+STATUS_KINDS = (NEUTRAL, SUCCESS, ERROR)
 
 MESSAGE_TYPES = {
     presentation.INFO: Gtk.MessageType.INFO,
@@ -131,9 +155,14 @@ class GameRow(Gtk.ListBoxRow):
         details.set_tooltip_text(str(game.directory))
         box.pack_start(details, True, True, 0)
 
-        status = t("already_in_lutris") if is_installed else ""
-        self.status = Gtk.Label(label=status, wrap=True, max_width_chars=28)
+        # One line, so that the row keeps its height: an error is cut short, and shown whole by hovering
+        self.status = Gtk.Label(
+            no_show_all=True, ellipsize=Pango.EllipsizeMode.END, max_width_chars=28, valign=Gtk.Align.CENTER
+        )
+        self.status.get_style_context().add_class("status-badge")
         box.pack_end(self.status, False, False, 0)
+        if is_installed:
+            self.set_status(NEUTRAL, t("already_in_lutris"))
         self.add(box)
 
     def load_icon(self) -> None:
@@ -171,6 +200,17 @@ class GameRow(Gtk.ListBoxRow):
             return loader.get_pixbuf()
         except GLib.Error:
             return None
+
+    def set_status(self, kind: str | None, text: str = "", details: str | None = None) -> None:
+        """Show a badge of a kind in STATUS_KINDS, or none."""
+        style = self.status.get_style_context()
+        for other_kind in STATUS_KINDS:
+            style.remove_class(other_kind)
+        if kind:
+            style.add_class(kind)
+        self.status.set_text(text)
+        self.status.set_tooltip_text(details or text or None)
+        self.status.set_visible(bool(kind))
 
     def _build_title(self) -> Gtk.Widget:
         """The game's name, which can be changed until the game is in Lutris."""
@@ -225,7 +265,7 @@ class GameRow(Gtk.ListBoxRow):
     def mark_installed(self) -> None:
         self.is_installed = True
         self.rename_button.hide()
-        self.status.set_text(t("game_installed"))
+        self.set_status(SUCCESS, t("game_installed"))
         self.check.set_active(False)
         if self.dropdown:
             self.dropdown.set_sensitive(False)  # adding the game again doesn't change its executable
@@ -533,17 +573,15 @@ class MainWindow(Gtk.ApplicationWindow):
             self.on_install_done(settings, installed, stopped=len(rows))
             return
         row, *remaining = rows
-        row.status.set_text(t("game_installing"))
+        row.set_status(NEUTRAL, t("game_installing"))
         # Widgets may only be used in this thread, so get the choice first
         executable = row.executable
 
         def on_done(game, error: Exception | None) -> None:
             if error:
-                row.status.set_text(t("game_failed", error=error))
-                row.status.set_tooltip_text(str(error))  # in case the row cuts it short
+                row.set_status(ERROR, t("game_failed", error=error), details=str(error))
                 self.failed_rows.append(row)
             else:
-                row.status.set_tooltip_text(None)
                 row.mark_installed()
                 installed.append(game)
             self.install_next(remaining, proton_version, settings, installed)
