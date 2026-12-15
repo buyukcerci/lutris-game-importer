@@ -9,7 +9,7 @@
   "choose_folder_title": "Choose your games folder",
   "choose": "Choose",
   "cancel": "Cancel",
-  "choose_folder_first": "Choose the folder your games are installed in.",
+  "choose_folder_first": "Choose the folder your games are installed in, or drop it here.",
   "scanning": "Looking for games…",
   "scan_failed": "The folder couldn't be scanned: {error}",
   "no_games_found": "No Windows games were found in this folder.",
@@ -50,5 +50,6 @@
   "install_one": "Install 1 Game to Lutris",
   "install_many": "Install {count} Games to Lutris",
   "choose_proton": "Choose a Proton Version…",
-  "rename": "Change the name it gets in Lutris"
+  "rename": "Change the name it gets in Lutris",
+  "rescan": "Look for games again (F5)"
 }

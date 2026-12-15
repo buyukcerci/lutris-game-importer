@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
+from urllib.parse import unquote, urlparse
 
 from .i18n import t
+from .scanner import LAYOUT_DIRS
 
 # Kinds of message, from good to bad news
 INFO = "info"
@@ -40,6 +43,24 @@ def install_button(selected: int, has_proton: bool) -> InstallButton:
     if selected == 1:
         return InstallButton(t("install_one"), INSTALL)
     return InstallButton(t("install_many", count=selected), INSTALL)
+
+
+def folder_from_uris(uris: list[str]) -> Path | None:
+    """The folder that was dropped on the window, or the game folder of a file that was. Only
+    local files count, as the games have to be on this computer."""
+    for uri in uris:
+        parsed = urlparse(uri)
+        if parsed.scheme != "file" or parsed.netloc not in ("", "localhost"):
+            continue
+        path = Path(unquote(parsed.path))
+        if path.is_file():
+            path = path.parent
+            # e.g. the game's folder rather than its bin/x64 for an executable in there
+            while path.name.lower() in LAYOUT_DIRS and path.parent != path:
+                path = path.parent
+        if path.is_dir():
+            return path
+    return None
 
 
 def game_name(text: str, current: str) -> str:
