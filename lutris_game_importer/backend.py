@@ -58,6 +58,14 @@ class ProtonVersion:
         return f"{self.name} ({self.build})" if self.build else self.name
 
 
+@dataclass
+class ExistingGame:
+    """A game that is in Lutris already."""
+
+    id: str
+    executable: Path
+
+
 def initialize() -> None:
     """Create Lutris' folders and database if Lutris has never been started."""
     if not os.path.exists(settings.DB_PATH):
@@ -102,8 +110,8 @@ def find_proton(name: str) -> ProtonVersion | None:
     return max((v for v in versions if v.is_cachyos), key=lambda v: v.sort_key, default=None)
 
 
-def find_existing_game(candidate: GameCandidate) -> str | None:
-    """Return the Lutris ID of an installed game that runs from the candidate's folder."""
+def find_existing_game(candidate: GameCandidate) -> ExistingGame | None:
+    """Return the installed game in Lutris that runs from the candidate's folder."""
     directory = candidate.directory.resolve()
     for db_game in games_db.get_games(filters={"installed": 1}):
         if not db_game.get("configpath"):
@@ -114,7 +122,8 @@ def find_existing_game(candidate: GameCandidate) -> str | None:
             continue
         exe_path = Path(db_game.get("directory") or "", exe).expanduser()
         if exe_path.is_absolute() and exe_path.resolve().is_relative_to(directory):
-            return db_game["id"]
+            executable = candidate.directory / exe_path.resolve().relative_to(directory)
+            return ExistingGame(db_game["id"], executable)
     return None
 
 
@@ -123,9 +132,9 @@ def install_game(
 ) -> Game:
     """Add a game to Lutris and create its shortcuts. If the game is there already, only
     its Proton version is updated and missing shortcuts are restored."""
-    existing_id = find_existing_game(candidate)
-    if existing_id:
-        game = Game(existing_id)
+    existing_game = find_existing_game(candidate)
+    if existing_game:
+        game = Game(existing_game.id)
         if game.runner_name != "wine":
             raise BackendError(t("other_runner", runner=game.runner_name))
         game.config.raw_runner_config["version"] = proton_version.name
