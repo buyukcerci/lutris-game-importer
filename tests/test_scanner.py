@@ -82,6 +82,17 @@ class ScannerTest(unittest.TestCase):
         self.add("Celeste/Launcher.exe", "Celeste/CelesteConfig.exe", "Celeste/DedicatedServer.exe", size=5_000_000)
         self.assertEqual(self.found(), {"Celeste": "Celeste/Celeste.exe"})
 
+    def test_extras_are_not_the_game(self):
+        self.add("Robot Core VI/Extras/RC Digital Artbook and Soundtrack.exe", size=600_000)
+        self.add("Robot Core VI/Extras/RC Digital Artbook and Soundtrack_Data/x")  # made with Unity
+        self.add("Robot Core VI/Game/robotcore6.exe")
+        self.assertEqual(self.found(), {"Robot Core VI": "Robot Core VI/Game/robotcore6.exe"})
+
+    def test_ost_within_a_word_is_not_an_extra(self):
+        self.add("Frontier/LostGhost.exe", size=9000)
+        self.add("Frontier/Frontier OST.exe", size=900_000)
+        self.assertEqual(self.found(), {"Frontier": "Frontier/LostGhost.exe"})
+
     def test_unlikely_word_in_title(self):
         self.add("Map Editor Story/MapEditorStory.exe", "Map Editor Story/other.exe")
         self.assertEqual(self.found(), {"Map Editor Story": "Map Editor Story/MapEditorStory.exe"})

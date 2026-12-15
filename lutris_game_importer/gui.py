@@ -64,11 +64,14 @@ def run_async(work: Callable, on_done: Callable) -> None:
 class GameRow(Gtk.ListBoxRow):
     """A found game, with a choice of executables if there are several."""
 
-    def __init__(self, game: GameCandidate, is_installed: bool, on_toggled: Callable[[], None]) -> None:
+    def __init__(
+        self, game: GameCandidate, installed_executable: Path | None, on_toggled: Callable[[], None]
+    ) -> None:
+        """'installed_executable' is what the game runs in Lutris, if it's there already."""
         super().__init__(activatable=False, selectable=False)
         self.get_style_context().add_class("game-row")
         self.game = game
-        self.is_installed = is_installed
+        self.is_installed = is_installed = installed_executable is not None
 
         box = Gtk.Box(spacing=12, margin=10)
         self.check = Gtk.CheckButton(active=not is_installed, valign=Gtk.Align.CENTER)
@@ -80,9 +83,11 @@ class GameRow(Gtk.ListBoxRow):
         title.set_markup(f"<b>{GLib.markup_escape_text(game.name)}</b>")
         details.pack_start(title, False, False, 0)
 
-        labels = [self._describe(executable) for executable in game.executables]
+        # Not necessarily the first of the executables found, as another one may have been chosen
+        paths = [installed_executable] if installed_executable else [exe.path for exe in game.executables]
+        labels = [str(path.relative_to(game.directory)) for path in paths]
         self.dropdown: Dropdown | None = None
-        if len(labels) > 1 and not is_installed:
+        if len(labels) > 1:
             self.dropdown = Dropdown({str(index): label for index, label in enumerate(labels)}, "0")
             self.dropdown.set_halign(Gtk.Align.START)
             self.dropdown.set_tooltip_text(t("executable_tooltip"))
@@ -99,8 +104,12 @@ class GameRow(Gtk.ListBoxRow):
         box.pack_end(self.status, False, False, 0)
         self.add(box)
 
-    def _describe(self, executable: Executable) -> str:
-        return str(executable.path.relative_to(self.game.directory))
+    def mark_installed(self) -> None:
+        self.is_installed = True
+        self.status.set_text(t("game_installed"))
+        self.check.set_active(False)
+        if self.dropdown:
+            self.dropdown.set_sensitive(False)  # adding the game again doesn't change its executable
 
     @property
     def executable(self) -> Executable:
@@ -285,15 +294,19 @@ class MainWindow(Gtk.ApplicationWindow):
         self.placeholder.set_text(t("scanning"))
         self.set_busy(True)
 
-        def work() -> list[tuple[GameCandidate, bool]]:
-            return [(game, bool(self.backend.find_existing_game(game))) for game in find_games(folder)]
+        def work() -> list[tuple[GameCandidate, Path | None]]:
+            found = []
+            for game in find_games(folder):
+                existing_game = self.backend.find_existing_game(game)
+                found.append((game, existing_game.executable if existing_game else None))
+            return found
 
         run_async(work, self.on_scan_done)
 
-    def on_scan_done(self, found: list[tuple[GameCandidate, bool]] | None, error: Exception | None) -> None:
+    def on_scan_done(self, found: list[tuple[GameCandidate, Path | None]] | None, error: Exception | None) -> None:
         self.placeholder.set_text(t("scan_failed", error=error) if error else t("no_games_found"))
-        for index, (game, is_installed) in enumerate(found or []):
-            row = GameRow(game, is_installed, self.update_sensitivity)
+        for index, (game, installed_executable) in enumerate(found or []):
+            row = GameRow(game, installed_executable, self.update_sensitivity)
             if index % 2:
                 row.get_style_context().add_class("alternate")
             self.list_box.add(row)
@@ -328,9 +341,7 @@ class MainWindow(Gtk.ApplicationWindow):
             if error:
                 row.status.set_text(t("game_failed", error=error))
             else:
-                row.status.set_text(t("game_installed"))
-                row.is_installed = True
-                row.check.set_active(False)
+                row.mark_installed()
                 installed.append(game)
             self.install_next(remaining, proton_version, settings, installed, failures + bool(error))
 

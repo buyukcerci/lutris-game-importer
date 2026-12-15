@@ -47,6 +47,9 @@ UNLIKELY_WORDS = (
     "patcher", "update", "language", "register", "readme",
 )  # fmt: skip
 
+# Extras that come with a game. These can be programs of their own, in folders of their own.
+EXTRAS = re.compile(r"soundtrack|art[ _-]?book|wallpaper|(?<![a-z])ost(?![a-z])", re.IGNORECASE)
+
 
 @dataclass
 class Executable:
@@ -245,6 +248,8 @@ def _score(exe: Path, directory: Path, names: set[str]) -> float:
     # "Server.exe" is unlikely to be the game, unless the game is called "Server Tycoon"
     if any(word in stem and not any(word in name.lower() for name in names) for word in UNLIKELY_WORDS):
         score -= 40
+    if EXTRAS.search(str(exe.relative_to(directory).with_suffix(""))) and not any(map(EXTRAS.search, names)):
+        score -= 100
     if any(part in ("x86", "win32", "bin32") for part in parents) or stem.endswith(("32", "x86")):
         score -= 8  # prefer the 64-bit build if there are both
     try:
