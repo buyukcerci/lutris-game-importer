@@ -96,6 +96,15 @@ def lutris_hint(os_release: dict[str, str] | None = None) -> str:
     return lutris_install_command(read_os_release() if os_release is None else os_release)
 
 
+def flatpak_alternative(hint: str) -> str | None:
+    """The Flatpak's install command when the hint installs the distribution's Lutris, or
+    None. For a Lutris that is installed but too old: the distribution's may still be too
+    old on some releases and derivatives, e.g. Fedora before 44, while the Flatpak isn't."""
+    if in_flatpak() or hint == FLATPAK_INSTALL:
+        return None
+    return FLATPAK_INSTALL
+
+
 def proton_cachyos_command(os_release: dict[str, str] | None = None) -> str | None:
     """The command that installs Proton-CachyOS where it is packaged, or None. A Flatpak
     can't use a Proton from the system's /usr, so the package doesn't help there."""

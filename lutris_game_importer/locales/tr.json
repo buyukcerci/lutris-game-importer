@@ -33,6 +33,7 @@
   "lutris_unusable": "Lutris kullanılamıyor",
   "lutris_unusable_details": "Lutris {required} ya da daha yeni bir sürümü gerekiyor; dağıtımının paketi ya da Flatpak olarak kurabilirsin: {command}",
   "lutris_too_old": "Kurulu Lutris'in sürümü {version}.",
+  "lutris_flatpak_alternative": "Dağıtımında daha yeni bir Lutris yoksa Flatpak sürümünü kullan: {command}",
   "section_general": "Genel",
   "section_games": "Oyunlar",
   "section_shortcuts": "Kısayollar",

@@ -46,6 +46,10 @@ class BackendError(Exception):
     """A problem to show to the user."""
 
 
+class LutrisTooOld(BackendError):
+    """The installed Lutris is older than MIN_LUTRIS_VERSION."""
+
+
 @dataclass
 class ProtonVersion:
     name: str  # as Lutris knows it
@@ -72,7 +76,7 @@ class ExistingGame:
 def initialize() -> None:
     """Create Lutris' folders and database if Lutris has never been started."""
     if not system.is_supported_lutris(lutris.__version__):
-        raise BackendError(t("lutris_too_old", version=lutris.__version__))
+        raise LutrisTooOld(t("lutris_too_old", version=lutris.__version__))
     if not os.path.exists(settings.DB_PATH):
         init_dirs()
         syncdb()

@@ -377,13 +377,18 @@ class App(Gtk.Application):
 
     def do_activate(self) -> None:
         if not self.window:
+            backend = None
             try:
                 from . import backend  # pylint: disable=import-outside-toplevel
 
                 backend.initialize()
             except Exception as ex:  # pylint: disable=broad-except
                 logger.exception("Lutris is not usable")
-                details = t("lutris_unusable_details", required=system.MIN_LUTRIS_VERSION, command=system.lutris_hint())
+                hint = system.lutris_hint()
+                details = t("lutris_unusable_details", required=system.MIN_LUTRIS_VERSION, command=hint)
+                alternative = system.flatpak_alternative(hint)
+                if alternative and backend and isinstance(ex, backend.LutrisTooOld):
+                    details += "\n" + t("lutris_flatpak_alternative", command=alternative)
                 self.show_error(t("lutris_unusable"), f"{details}\n\n{ex}")
                 return
             provider = Gtk.CssProvider()

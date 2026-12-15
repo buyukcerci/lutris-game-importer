@@ -72,6 +72,13 @@ class DistributionTest(unittest.TestCase):
         with patch.object(system, "in_flatpak", return_value=True):
             self.assertEqual(system.lutris_hint(FEDORA), "flatpak update net.lutris.Lutris")
 
+    def test_flatpak_alternative(self):
+        with patch.object(system, "in_flatpak", return_value=False):
+            self.assertEqual(system.flatpak_alternative("sudo dnf install lutris"), system.FLATPAK_INSTALL)
+            self.assertIsNone(system.flatpak_alternative(system.FLATPAK_INSTALL))
+        with patch.object(system, "in_flatpak", return_value=True):
+            self.assertIsNone(system.flatpak_alternative("flatpak update net.lutris.Lutris"))
+
     def test_proton_cachyos_command(self):
         with patch.object(system, "in_flatpak", return_value=False):
             self.assertEqual(system.proton_cachyos_command(CACHYOS), "sudo pacman -S proton-cachyos-slr")
