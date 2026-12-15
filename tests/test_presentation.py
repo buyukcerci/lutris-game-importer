@@ -21,6 +21,14 @@ class InstallButtonTest(unittest.TestCase):
     def test_nothing_selected(self):
         self.assertIsNone(presentation.install_button(0, has_proton=True).action)
 
+    def test_stops_while_adding(self):
+        self.assertEqual(
+            presentation.install_button(3, has_proton=True, installing=True),
+            presentation.InstallButton("Stop", presentation.STOP),
+        )
+        # Waits for the game being added, and can't be clicked meanwhile
+        self.assertIsNone(presentation.install_button(3, has_proton=True, installing=True, stopping=True).action)
+
     def test_without_proton_leads_to_the_settings(self):
         for selected in (0, 3):
             button = presentation.install_button(selected, has_proton=False)
@@ -85,6 +93,11 @@ class InstallSummaryTest(unittest.TestCase):
         self.assertIn("couldn't be added: 1", summary.text)
         self.assertIn("restart it", summary.text)
         self.assertNotIn("desktop", summary.text)
+
+    def test_stopped(self):
+        summary = presentation.install_summary(1, 0, desktop_shortcuts=False, lutris_running=False, stopped=4)
+        self.assertEqual(summary.kind, WARNING)
+        self.assertEqual(summary.text, "Games added to Lutris: 1. Games not added because you stopped: 4.")
 
     def test_all_failed(self):
         summary = presentation.install_summary(0, 2, desktop_shortcuts=True, lutris_running=True)

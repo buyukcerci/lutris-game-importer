@@ -26,6 +26,7 @@ class Summary:
 # What the Install button does
 INSTALL = "install"
 CHOOSE_PROTON = "choose_proton"
+STOP = "stop"
 
 
 @dataclass
@@ -34,8 +35,13 @@ class InstallButton:
     action: str | None  # None if it can't be clicked
 
 
-def install_button(selected: int, has_proton: bool) -> InstallButton:
-    """Say how many games will be added, or what is missing before any can be."""
+def install_button(
+    selected: int, has_proton: bool, installing: bool = False, stopping: bool = False
+) -> InstallButton:
+    """Say how many games will be added, or what is missing before any can be. While games
+    are added, the button stops after the current one."""
+    if installing:
+        return InstallButton(t("stopping"), None) if stopping else InstallButton(t("stop"), STOP)
     if not has_proton:
         return InstallButton(t("choose_proton"), CHOOSE_PROTON)
     if selected == 0:
@@ -68,16 +74,23 @@ def game_name(text: str, current: str) -> str:
     return " ".join(text.split()) or current
 
 
-def install_summary(added: int, failed: int, desktop_shortcuts: bool, lutris_running: bool) -> Summary:
+def install_summary(
+    added: int, failed: int, desktop_shortcuts: bool, lutris_running: bool, stopped: int = 0
+) -> Summary:
+    """'stopped' counts the games that weren't added because the user stopped."""
     parts = [t("installed_count", count=added)] if added else []
     if added and desktop_shortcuts:
         parts.append(t("shortcuts_on_desktop"))
     if failed:
         parts.append(t("failed_count", count=failed))
+    if stopped:
+        parts.append(t("stopped_count", count=stopped))
     if added and lutris_running:
         parts.append(t("restart_lutris"))
-    if failed:
-        kind = WARNING if added else ERROR
+    if failed and not added:
+        kind = ERROR
+    elif failed or stopped:
+        kind = WARNING
     else:
         kind = INFO
     return Summary(kind, " ".join(parts))

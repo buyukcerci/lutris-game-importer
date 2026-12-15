@@ -51,5 +51,9 @@
   "install_many": "{count} Oyunu Lutris'e Ekle",
   "choose_proton": "Proton Sürümü Seç…",
   "rename": "Lutris'teki adını değiştir",
-  "rescan": "Oyunları yeniden ara (F5)"
+  "rescan": "Oyunları yeniden ara (F5)",
+  "stop": "Durdur",
+  "stopping": "Bu oyundan sonra duruluyor…",
+  "retry": "Yeniden Dene",
+  "stopped_count": "Durdurduğun için eklenmeyen oyun: {count}."
 }
