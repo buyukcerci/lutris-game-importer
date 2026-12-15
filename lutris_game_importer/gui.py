@@ -18,12 +18,12 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
-from . import APP_ID, APP_NAME, i18n, system  # noqa: E402
+from . import APP_ID, APP_NAME, i18n, presentation, system  # noqa: E402
 from .i18n import t  # noqa: E402
 from .scanner import Executable, GameCandidate, find_games  # noqa: E402
 from .settings import Settings  # noqa: E402
 from .settings_page import SettingsPage  # noqa: E402
-from .widgets import Dropdown, choose_folder  # noqa: E402
+from .widgets import Dropdown, choose_folder, usable_folder  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -39,11 +39,26 @@ CSS = b"""
 .game-row.alternate {
     background-color: alpha(@theme_fg_color, 0.07);
 }
+.rename-button {
+    padding: 0 4px;  /* as high as the name next to it, so that the row keeps its height */
+    min-height: 0;
+    min-width: 0;
+}
 """
 
 # The pages of the window
 GAMES_PAGE = "games"
 SETTINGS_PAGE = "settings"
+
+# The buttons of the message shown after adding games
+RESPONSE_OPEN_LUTRIS = 1
+RESPONSE_RETRY = 2
+
+MESSAGE_TYPES = {
+    presentation.INFO: Gtk.MessageType.INFO,
+    presentation.WARNING: Gtk.MessageType.WARNING,
+    presentation.ERROR: Gtk.MessageType.ERROR,
+}
 
 
 def run_async(work: Callable, on_done: Callable) -> None:
@@ -79,9 +94,7 @@ class GameRow(Gtk.ListBoxRow):
         box.pack_start(self.check, False, False, 0)
 
         details = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        title = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
-        title.set_markup(f"<b>{GLib.markup_escape_text(game.name)}</b>")
-        details.pack_start(title, False, False, 0)
+        details.pack_start(self._build_title(), False, False, 0)
 
         # Not necessarily the first of the executables found, as another one may have been chosen
         paths = [installed_executable] if installed_executable else [exe.path for exe in game.executables]
@@ -104,8 +117,59 @@ class GameRow(Gtk.ListBoxRow):
         box.pack_end(self.status, False, False, 0)
         self.add(box)
 
+    def _build_title(self) -> Gtk.Widget:
+        """The game's name, which can be changed until the game is in Lutris."""
+        self.title = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        self.name_entry = Gtk.Entry(width_chars=32)
+        self.name_entry.connect("activate", lambda _entry: self.finish_renaming(True))
+        self.name_entry.connect("focus-out-event", lambda _entry, _event: self.finish_renaming(True) and False)
+        self.name_entry.connect("key-press-event", self._on_name_key_pressed)
+        self.title_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
+        self.title_stack.add_named(self.title, "label")
+        self.title_stack.add_named(self.name_entry, "entry")
+        self._show_name()
+
+        self.rename_button = Gtk.Button.new_from_icon_name("document-edit-symbolic", Gtk.IconSize.MENU)
+        self.rename_button.set_relief(Gtk.ReliefStyle.NONE)
+        self.rename_button.get_style_context().add_class("rename-button")
+        self.rename_button.set_valign(Gtk.Align.CENTER)
+        self.rename_button.set_tooltip_text(t("rename"))
+        self.rename_button.set_no_show_all(self.is_installed)  # its name in Lutris stays as it is
+        self.rename_button.connect("clicked", lambda _button: self.start_renaming())
+
+        box = Gtk.Box(spacing=2)
+        box.pack_start(self.title_stack, False, True, 0)
+        box.pack_start(self.rename_button, False, False, 0)
+        return box
+
+    def _show_name(self) -> None:
+        self.title.set_markup(f"<b>{GLib.markup_escape_text(self.game.name)}</b>")
+
+    def start_renaming(self) -> None:
+        self.name_entry.set_text(self.game.name)
+        self.title_stack.set_visible_child_name("entry")
+        self.rename_button.hide()
+        self.name_entry.grab_focus()
+
+    def finish_renaming(self, keep: bool) -> None:
+        if self.title_stack.get_visible_child_name() != "entry":
+            return  # already done, e.g. by Enter before the entry lost the focus
+        if keep:
+            self.game = replace(self.game, name=presentation.game_name(self.name_entry.get_text(), self.game.name))
+            self._show_name()
+        self.title_stack.set_visible_child_name("label")
+        if not self.is_installed:
+            self.rename_button.show()
+
+    def _on_name_key_pressed(self, _entry: Gtk.Entry, event: Gdk.EventKey) -> bool:
+        if event.keyval == Gdk.KEY_Escape:
+            self.finish_renaming(False)
+            return True  # or the window would handle it as well
+        return False
+
     def mark_installed(self) -> None:
         self.is_installed = True
+        self.rename_button.hide()
         self.status.set_text(t("game_installed"))
         self.check.set_active(False)
         if self.dropdown:
@@ -125,6 +189,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self.proton_version = None
         self.folder: Path | None = None
         self.busy = False
+        self.installing = False
+        self.stop_requested = False
+        self.failed_rows: list[GameRow] = []
 
         self.header = Gtk.HeaderBar(show_close_button=True)
         self.back_button = Gtk.Button.new_from_icon_name("go-previous-symbolic", Gtk.IconSize.BUTTON)
@@ -140,6 +207,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self.header.pack_start(self.header_buttons)
         self.set_titlebar(self.header)
         self.connect("key-press-event", self.on_key_pressed)
+        # A folder, or a file in it, can be dropped on the window
+        self.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
+        self.drag_dest_add_uri_targets()
+        self.connect("drag-data-received", self.on_drag_data_received)
 
         self.build(GAMES_PAGE)
 
@@ -171,6 +242,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self.browse_button = Gtk.Button(label=t("choose_folder"))
         self.browse_button.connect("clicked", self.on_browse_clicked)
         folder_box.pack_start(self.browse_button, False, False, 0)
+        self.rescan_button = Gtk.Button.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
+        self.rescan_button.set_tooltip_text(t("rescan"))
+        self.rescan_button.connect("clicked", lambda _button: self.rescan())
+        folder_box.pack_start(self.rescan_button, False, False, 0)
         content.pack_start(folder_box, False, False, 0)
 
         self.list_box = Gtk.ListBox()
@@ -194,7 +269,18 @@ class MainWindow(Gtk.ApplicationWindow):
         frame.add(games_box)
         content.pack_start(frame, True, True, 0)
 
+        # What came of adding the games, until the next scan
+        self.result_bar = Gtk.InfoBar(show_close_button=True, revealed=False, no_show_all=True)
+        self.result_label = Gtk.Label(xalign=0, wrap=True)
+        self.result_label.show()
+        self.result_bar.get_content_area().add(self.result_label)
+        self.retry_button = self.result_bar.add_button(t("retry"), RESPONSE_RETRY)
+        self.open_lutris_button = self.result_bar.add_button(t("open_lutris"), RESPONSE_OPEN_LUTRIS)
+        self.result_bar.connect("response", self.on_result_response)
+        content.pack_start(self.result_bar, False, False, 0)
+
         self.install_button = Gtk.Button(label=t("install"), sensitive=False)
+        self.install_action: str | None = None
         self.install_button.set_size_request(-1, 44)
         self.install_button.get_style_context().add_class("suggested-action")
         self.install_button.connect("clicked", self.on_install_clicked)
@@ -222,6 +308,9 @@ class MainWindow(Gtk.ApplicationWindow):
         if event.keyval == Gdk.KEY_Escape and self.stack.get_visible_child_name() == SETTINGS_PAGE:
             self.show_page(GAMES_PAGE)
             return True
+        if event.keyval == Gdk.KEY_F5 and self.stack.get_visible_child_name() == GAMES_PAGE:
+            self.rescan()
+            return True
         return False
 
     def on_language_changed(self) -> None:
@@ -243,9 +332,19 @@ class MainWindow(Gtk.ApplicationWindow):
         self.update_sensitivity()
 
     def update_sensitivity(self) -> None:
-        has_selection = any(row.check.get_active() for row in self.rows)
-        self.install_button.set_sensitive(bool(not self.busy and has_selection and self.proton_version))
+        selected = sum(row.check.get_active() for row in self.rows)
+        button = presentation.install_button(selected, bool(self.proton_version), self.installing, self.stop_requested)
+        self.install_button.set_label(button.label)
+        self.install_action = button.action
+        # Only stopping can be done while busy, and that only while adding games
+        self.install_button.set_sensitive(button.action is not None and (self.installing or not self.busy))
+        style = self.install_button.get_style_context()
+        if self.installing:
+            style.remove_class("suggested-action")
+        else:
+            style.add_class("suggested-action")
         self.browse_button.set_sensitive(not self.busy)
+        self.rescan_button.set_sensitive(not self.busy and self.folder is not None)
         self.list_box.set_sensitive(not self.busy)
         self.settings_page.language_dropdown.set_sensitive(not self.busy)
         self.update_select_all()
@@ -283,15 +382,35 @@ class MainWindow(Gtk.ApplicationWindow):
     def on_browse_clicked(self, _button: Gtk.Button) -> None:
         folder = choose_folder(self, t("choose_folder_title"), self.folder or Path.home() / "Games")
         if folder:
-            self.settings.last_folder = str(folder)
-            self.settings.save()
-            self.scan(folder)
+            self.open_folder(folder)
+
+    def on_drag_data_received(self, _window, _context, _x, _y, data: Gtk.SelectionData, _info, _time) -> None:
+        folder = presentation.folder_from_uris(data.get_uris() or [])
+        if folder and not self.busy:
+            # A folder dropped on Lutris' Flatpak may come through the document portal, as a chosen one can
+            folder = usable_folder(self, folder)
+        if folder and not self.busy:
+            self.show_page(GAMES_PAGE)
+            self.open_folder(folder)
+
+    def open_folder(self, folder: Path) -> None:
+        """Scan a folder the user chose, and open it again next time."""
+        self.settings.last_folder = str(folder)
+        self.settings.save()
+        self.scan(folder)
+
+    def rescan(self) -> None:
+        """Look again, e.g. after installing another game in the folder."""
+        if self.folder and not self.busy:
+            self.scan(self.folder)
 
     def scan(self, folder: Path) -> None:
         self.folder = folder
         self.folder_entry.set_text(str(folder))
         for row in self.rows:
             row.destroy()
+        self.failed_rows = []
+        self.hide_result()
         self.placeholder.set_text(t("scanning"))
         self.set_busy(True)
 
@@ -317,21 +436,31 @@ class MainWindow(Gtk.ApplicationWindow):
     # --- Installing ---
 
     def on_install_clicked(self, _button: Gtk.Button) -> None:
+        if self.install_action == presentation.CHOOSE_PROTON:
+            self.show_page(SETTINGS_PAGE)
+            self.settings_page.proton_dropdown.grab_focus()
+            return
+        if self.install_action == presentation.STOP:
+            self.stop_requested = True  # once the game being added is done
+            self.update_sensitivity()
+            return
         self.refresh_proton()
         rows = [row for row in self.rows if row.check.get_active()]
         if not self.proton_version or not rows:
             self.update_sensitivity()
             return
+        self.hide_result()
+        self.installing = True
+        self.stop_requested = False
+        self.failed_rows = []
         self.set_busy(True)
         self.status.set_text(t("installing"))
         # Keep to the current settings, even if they are changed meanwhile
-        self.install_next(rows, self.proton_version, replace(self.settings), [], 0)
+        self.install_next(rows, self.proton_version, replace(self.settings), [])
 
-    def install_next(
-        self, rows: list[GameRow], proton_version, settings: Settings, installed: list, failures: int
-    ) -> None:
-        if not rows:
-            self.on_install_done(settings, installed, failures)
+    def install_next(self, rows: list[GameRow], proton_version, settings: Settings, installed: list) -> None:
+        if not rows or self.stop_requested:
+            self.on_install_done(settings, installed, stopped=len(rows))
             return
         row, *remaining = rows
         row.status.set_text(t("game_installing"))
@@ -341,26 +470,54 @@ class MainWindow(Gtk.ApplicationWindow):
         def on_done(game, error: Exception | None) -> None:
             if error:
                 row.status.set_text(t("game_failed", error=error))
+                row.status.set_tooltip_text(str(error))  # in case the row cuts it short
+                self.failed_rows.append(row)
             else:
+                row.status.set_tooltip_text(None)
                 row.mark_installed()
                 installed.append(game)
-            self.install_next(remaining, proton_version, settings, installed, failures + bool(error))
+            self.install_next(remaining, proton_version, settings, installed)
 
         run_async(lambda: self.backend.install_game(row.game, executable, proton_version, settings), on_done)
 
-    def on_install_done(self, settings: Settings, installed: list, failures: int) -> None:
-        parts = [t("installed_count", count=len(installed))] if installed else []
-        if installed and settings.desktop_shortcuts:
-            parts.append(t("shortcuts_on_desktop"))
-        if failures:
-            parts.append(t("failed_count", count=failures))
-        if installed and self.backend.is_lutris_running():
-            parts.append(t("restart_lutris"))
-        self.status.set_text(" ".join(parts))
+    def on_install_done(self, settings: Settings, installed: list, stopped: int) -> None:
+        self.installing = False
+        self.stop_requested = False
+        lutris_running = bool(installed) and self.backend.is_lutris_running()
+        summary = presentation.install_summary(
+            len(installed), len(self.failed_rows), settings.desktop_shortcuts, lutris_running, stopped
+        )
+        self.show_result(summary, can_open_lutris=bool(installed) and not lutris_running)
+        self.refresh_proton()  # shows the runner again in place of "Adding to Lutris…"
         self.set_busy(False)
         if installed and settings.download_artwork:
             # Just decoration, so there's no need to wait for it or to report a failure
             run_async(lambda: self.backend.download_artwork(installed), lambda _result, _error: None)
+
+    # --- The result ---
+
+    def show_result(self, summary: presentation.Summary, can_open_lutris: bool) -> None:
+        self.result_bar.set_message_type(MESSAGE_TYPES[summary.kind])
+        self.result_label.set_text(summary.text)
+        self.open_lutris_button.set_visible(can_open_lutris and self.backend.can_open_lutris())
+        self.retry_button.set_visible(bool(self.failed_rows))
+        self.result_bar.show()
+        self.result_bar.set_revealed(True)
+
+    def hide_result(self) -> None:
+        self.result_bar.set_revealed(False)
+        self.result_bar.hide()
+
+    def on_result_response(self, _bar: Gtk.InfoBar, response: int) -> None:
+        self.hide_result()
+        if response == RESPONSE_OPEN_LUTRIS:
+            if not self.backend.open_lutris():
+                logger.warning("Lutris couldn't be opened")
+        elif response == RESPONSE_RETRY:
+            # Just the games that failed, not others that were ticked again meanwhile
+            for row in self.rows:
+                row.check.set_active(row in self.failed_rows)
+            self.on_install_clicked(self.install_button)
 
 
 class App(Gtk.Application):

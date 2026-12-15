@@ -252,6 +252,23 @@ def download_artwork(games: list[Game]) -> None:
     sync_media({game.slug for game in games})
 
 
+# The name of Lutris' launcher, both as a package and as a Flatpak
+LUTRIS_DESKTOP_ID = "net.lutris.Lutris.desktop"
+
+
+def can_open_lutris() -> bool:
+    return Gio.DesktopAppInfo.new(LUTRIS_DESKTOP_ID) is not None
+
+
+def open_lutris() -> bool:
+    """Start Lutris as its launcher does, and return whether that worked."""
+    app_info = Gio.DesktopAppInfo.new(LUTRIS_DESKTOP_ID)
+    try:
+        return bool(app_info and app_info.launch([], None))
+    except GLib.Error:
+        return False
+
+
 def is_lutris_running() -> bool:
     """True if Lutris is open; it won't show the new games until it is restarted."""
     try:

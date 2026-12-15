@@ -109,19 +109,25 @@ def choose_folder(parent: Gtk.Window, title: str, start: Path) -> Path | None:
     dialog.destroy()
     if not (accepted and filename):
         return None
-    if system.is_portal_path(filename):
-        # Lutris' Flatpak has no access to the folder, so the desktop lent it through the
-        # document portal. Games and prefixes there would break once that ends.
-        folder = _host_path(Path(filename)) or Path("/path/to/folder")
-        message = Gtk.MessageDialog(
-            transient_for=parent, modal=True, message_type=Gtk.MessageType.ERROR,
-            buttons=Gtk.ButtonsType.CLOSE, text=t("folder_not_shared"),
-        )  # fmt: skip
-        message.format_secondary_text(t("folder_not_shared_details", command=system.share_folder_command(folder)))
-        message.run()
-        message.destroy()
-        return None
-    return Path(filename)
+    return usable_folder(parent, Path(filename))
+
+
+def usable_folder(parent: Gtk.Window, folder: Path) -> Path | None:
+    """The folder, chosen or dropped on a window, or None after telling the user how to give
+    Lutris' Flatpak access to it."""
+    if not system.is_portal_path(folder):
+        return folder
+    # Lutris' Flatpak has no access to the folder, so the desktop lent it through the
+    # document portal. Games and prefixes there would break once that ends.
+    host_folder = _host_path(folder) or Path("/path/to/folder")
+    message = Gtk.MessageDialog(
+        transient_for=parent, modal=True, message_type=Gtk.MessageType.ERROR,
+        buttons=Gtk.ButtonsType.CLOSE, text=t("folder_not_shared"),
+    )  # fmt: skip
+    message.format_secondary_text(t("folder_not_shared_details", command=system.share_folder_command(host_folder)))
+    message.run()
+    message.destroy()
+    return None
 
 
 def _host_path(path: Path) -> Path | None:

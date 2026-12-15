@@ -11,7 +11,7 @@
   "cancel": "Cancel",
   "folder_not_shared": "Lutris can't use this folder",
   "folder_not_shared_details": "Lutris is a Flatpak without access to this folder. Give it access with this command, then choose the folder again:\n\n{command}",
-  "choose_folder_first": "Choose the folder your games are installed in.",
+  "choose_folder_first": "Choose the folder your games are installed in, or drop it here.",
   "scanning": "Looking for games…",
   "scan_failed": "The folder couldn't be scanned: {error}",
   "no_games_found": "No Windows games were found in this folder.",
@@ -50,5 +50,15 @@
   "desktop_shortcuts": "Add games to the desktop",
   "menu_shortcuts": "Add games to the application menu",
   "about_details": "Free software under the MIT License",
-  "shortcuts_on_desktop": "Their icons are on the desktop."
+  "shortcuts_on_desktop": "Their icons are on the desktop.",
+  "open_lutris": "Open Lutris",
+  "install_one": "Install 1 Game to Lutris",
+  "install_many": "Install {count} Games to Lutris",
+  "choose_proton": "Choose a Proton Version…",
+  "rename": "Change the name it gets in Lutris",
+  "rescan": "Look for games again (F5)",
+  "stop": "Stop",
+  "stopping": "Stopping after this game…",
+  "retry": "Try Again",
+  "stopped_count": "Games not added because you stopped: {count}."
 }
