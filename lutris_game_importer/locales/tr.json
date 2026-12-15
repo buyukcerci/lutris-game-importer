@@ -13,6 +13,7 @@
   "scanning": "Oyunlar aranıyor…",
   "scan_failed": "Klasör taranamadı: {error}",
   "no_games_found": "Bu klasörde Windows oyunu bulunamadı.",
+  "select_all": "Hepsini Seç",
   "executable_tooltip": "Oyunu başlatan dosya",
   "already_in_lutris": "Lutris'te kayıtlı",
   "install": "Lutris'e Ekle",

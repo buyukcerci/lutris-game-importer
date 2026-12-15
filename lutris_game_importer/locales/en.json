@@ -13,6 +13,7 @@
   "scanning": "Looking for games…",
   "scan_failed": "The folder couldn't be scanned: {error}",
   "no_games_found": "No Windows games were found in this folder.",
+  "select_all": "Select all",
   "executable_tooltip": "The file that starts the game",
   "already_in_lutris": "Already in Lutris",
   "install": "Install to Lutris",
