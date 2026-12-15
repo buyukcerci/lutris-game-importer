@@ -203,6 +203,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self.header.pack_start(self.header_buttons)
         self.set_titlebar(self.header)
         self.connect("key-press-event", self.on_key_pressed)
+        # A folder, or a file in it, can be dropped on the window
+        self.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
+        self.drag_dest_add_uri_targets()
+        self.connect("drag-data-received", self.on_drag_data_received)
 
         self.build(GAMES_PAGE)
 
@@ -234,6 +238,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self.browse_button = Gtk.Button(label=t("choose_folder"))
         self.browse_button.connect("clicked", self.on_browse_clicked)
         folder_box.pack_start(self.browse_button, False, False, 0)
+        self.rescan_button = Gtk.Button.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
+        self.rescan_button.set_tooltip_text(t("rescan"))
+        self.rescan_button.connect("clicked", lambda _button: self.rescan())
+        folder_box.pack_start(self.rescan_button, False, False, 0)
         content.pack_start(folder_box, False, False, 0)
 
         self.list_box = Gtk.ListBox()
@@ -295,6 +303,9 @@ class MainWindow(Gtk.ApplicationWindow):
         if event.keyval == Gdk.KEY_Escape and self.stack.get_visible_child_name() == SETTINGS_PAGE:
             self.show_page(GAMES_PAGE)
             return True
+        if event.keyval == Gdk.KEY_F5 and self.stack.get_visible_child_name() == GAMES_PAGE:
+            self.rescan()
+            return True
         return False
 
     def on_language_changed(self) -> None:
@@ -321,6 +332,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.install_action = button.action
         self.install_button.set_sensitive(not self.busy and button.action is not None)
         self.browse_button.set_sensitive(not self.busy)
+        self.rescan_button.set_sensitive(not self.busy and self.folder is not None)
         self.list_box.set_sensitive(not self.busy)
         self.settings_page.language_dropdown.set_sensitive(not self.busy)
         self.update_select_all()
@@ -358,9 +370,24 @@ class MainWindow(Gtk.ApplicationWindow):
     def on_browse_clicked(self, _button: Gtk.Button) -> None:
         folder = choose_folder(self, t("choose_folder_title"), self.folder or Path.home() / "Games")
         if folder:
-            self.settings.last_folder = str(folder)
-            self.settings.save()
-            self.scan(folder)
+            self.open_folder(folder)
+
+    def on_drag_data_received(self, _window, _context, _x, _y, data: Gtk.SelectionData, _info, _time) -> None:
+        folder = presentation.folder_from_uris(data.get_uris() or [])
+        if folder and not self.busy:
+            self.show_page(GAMES_PAGE)
+            self.open_folder(folder)
+
+    def open_folder(self, folder: Path) -> None:
+        """Scan a folder the user chose, and open it again next time."""
+        self.settings.last_folder = str(folder)
+        self.settings.save()
+        self.scan(folder)
+
+    def rescan(self) -> None:
+        """Look again, e.g. after installing another game in the folder."""
+        if self.folder and not self.busy:
+            self.scan(self.folder)
 
     def scan(self, folder: Path) -> None:
         self.folder = folder

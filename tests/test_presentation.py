@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 from lutris_game_importer import i18n, presentation
 from lutris_game_importer.presentation import ERROR, INFO, WARNING
@@ -24,6 +26,39 @@ class InstallButtonTest(unittest.TestCase):
             button = presentation.install_button(selected, has_proton=False)
             self.assertEqual(button.action, presentation.CHOOSE_PROTON)
             self.assertEqual(button.label, "Choose a Proton Version…")
+
+
+class FolderFromUrisTest(unittest.TestCase):
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.folder = Path(temp_dir.name, "My Games")
+        (self.folder / "Hades").mkdir(parents=True)
+        (self.folder / "Hades" / "Hades.exe").touch()
+
+    def test_folder(self):
+        uri = (self.folder / "Hades").as_uri()
+        self.assertEqual(presentation.folder_from_uris([uri]), self.folder / "Hades")
+
+    def test_file_gives_its_folder(self):
+        uri = (self.folder / "Hades" / "Hades.exe").as_uri()
+        self.assertEqual(presentation.folder_from_uris([uri]), self.folder / "Hades")
+
+    def test_file_in_a_layout_folder_gives_the_game_folder(self):
+        (self.folder / "Hades" / "x64").mkdir()
+        (self.folder / "Hades" / "x64" / "Hades.exe").touch()
+        uri = (self.folder / "Hades" / "x64" / "Hades.exe").as_uri()
+        self.assertEqual(presentation.folder_from_uris([uri]), self.folder / "Hades")
+
+    def test_spaces_and_localhost(self):
+        uri = "file://localhost" + self.folder.as_uri().removeprefix("file://")
+        self.assertIn("%20", uri)
+        self.assertEqual(presentation.folder_from_uris([uri]), self.folder)
+
+    def test_skips_what_isnt_a_local_folder(self):
+        uris = ["https://example.com/game", "file://server/share", (self.folder / "missing").as_uri()]
+        self.assertIsNone(presentation.folder_from_uris(uris))
+        self.assertEqual(presentation.folder_from_uris([*uris, self.folder.as_uri()]), self.folder)
 
 
 class GameNameTest(unittest.TestCase):

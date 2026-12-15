@@ -9,7 +9,7 @@
   "choose_folder_title": "Oyun klasörünü seç",
   "choose": "Seç",
   "cancel": "Vazgeç",
-  "choose_folder_first": "Oyunların kurulu olduğu klasörü seç.",
+  "choose_folder_first": "Oyunların kurulu olduğu klasörü seç ya da buraya sürükle.",
   "scanning": "Oyunlar aranıyor…",
   "scan_failed": "Klasör taranamadı: {error}",
   "no_games_found": "Bu klasörde Windows oyunu bulunamadı.",
@@ -50,5 +50,6 @@
   "install_one": "1 Oyunu Lutris'e Ekle",
   "install_many": "{count} Oyunu Lutris'e Ekle",
   "choose_proton": "Proton Sürümü Seç…",
-  "rename": "Lutris'teki adını değiştir"
+  "rename": "Lutris'teki adını değiştir",
+  "rescan": "Oyunları yeniden ara (F5)"
 }
