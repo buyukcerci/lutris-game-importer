@@ -42,6 +42,11 @@ def install_button(selected: int, has_proton: bool) -> InstallButton:
     return InstallButton(t("install_many", count=selected), INSTALL)
 
 
+def game_name(text: str, current: str) -> str:
+    """The name typed for a game, tidied up, or the current one if nothing was typed."""
+    return " ".join(text.split()) or current
+
+
 def install_summary(added: int, failed: int, desktop_shortcuts: bool, lutris_running: bool) -> Summary:
     parts = [t("installed_count", count=added)] if added else []
     if added and desktop_shortcuts:

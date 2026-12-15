@@ -39,6 +39,11 @@ CSS = b"""
 .game-row.alternate {
     background-color: alpha(@theme_fg_color, 0.07);
 }
+.rename-button {
+    padding: 0 4px;  /* as high as the name next to it, so that the row keeps its height */
+    min-height: 0;
+    min-width: 0;
+}
 """
 
 # The pages of the window
@@ -88,9 +93,7 @@ class GameRow(Gtk.ListBoxRow):
         box.pack_start(self.check, False, False, 0)
 
         details = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        title = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
-        title.set_markup(f"<b>{GLib.markup_escape_text(game.name)}</b>")
-        details.pack_start(title, False, False, 0)
+        details.pack_start(self._build_title(), False, False, 0)
 
         # Not necessarily the first of the executables found, as another one may have been chosen
         paths = [installed_executable] if installed_executable else [exe.path for exe in game.executables]
@@ -113,8 +116,59 @@ class GameRow(Gtk.ListBoxRow):
         box.pack_end(self.status, False, False, 0)
         self.add(box)
 
+    def _build_title(self) -> Gtk.Widget:
+        """The game's name, which can be changed until the game is in Lutris."""
+        self.title = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.END)
+        self.name_entry = Gtk.Entry(width_chars=32)
+        self.name_entry.connect("activate", lambda _entry: self.finish_renaming(True))
+        self.name_entry.connect("focus-out-event", lambda _entry, _event: self.finish_renaming(True) and False)
+        self.name_entry.connect("key-press-event", self._on_name_key_pressed)
+        self.title_stack = Gtk.Stack(hhomogeneous=False, vhomogeneous=False)
+        self.title_stack.add_named(self.title, "label")
+        self.title_stack.add_named(self.name_entry, "entry")
+        self._show_name()
+
+        self.rename_button = Gtk.Button.new_from_icon_name("document-edit-symbolic", Gtk.IconSize.MENU)
+        self.rename_button.set_relief(Gtk.ReliefStyle.NONE)
+        self.rename_button.get_style_context().add_class("rename-button")
+        self.rename_button.set_valign(Gtk.Align.CENTER)
+        self.rename_button.set_tooltip_text(t("rename"))
+        self.rename_button.set_no_show_all(self.is_installed)  # its name in Lutris stays as it is
+        self.rename_button.connect("clicked", lambda _button: self.start_renaming())
+
+        box = Gtk.Box(spacing=2)
+        box.pack_start(self.title_stack, False, True, 0)
+        box.pack_start(self.rename_button, False, False, 0)
+        return box
+
+    def _show_name(self) -> None:
+        self.title.set_markup(f"<b>{GLib.markup_escape_text(self.game.name)}</b>")
+
+    def start_renaming(self) -> None:
+        self.name_entry.set_text(self.game.name)
+        self.title_stack.set_visible_child_name("entry")
+        self.rename_button.hide()
+        self.name_entry.grab_focus()
+
+    def finish_renaming(self, keep: bool) -> None:
+        if self.title_stack.get_visible_child_name() != "entry":
+            return  # already done, e.g. by Enter before the entry lost the focus
+        if keep:
+            self.game = replace(self.game, name=presentation.game_name(self.name_entry.get_text(), self.game.name))
+            self._show_name()
+        self.title_stack.set_visible_child_name("label")
+        if not self.is_installed:
+            self.rename_button.show()
+
+    def _on_name_key_pressed(self, _entry: Gtk.Entry, event: Gdk.EventKey) -> bool:
+        if event.keyval == Gdk.KEY_Escape:
+            self.finish_renaming(False)
+            return True  # or the window would handle it as well
+        return False
+
     def mark_installed(self) -> None:
         self.is_installed = True
+        self.rename_button.hide()
         self.status.set_text(t("game_installed"))
         self.check.set_active(False)
         if self.dropdown:

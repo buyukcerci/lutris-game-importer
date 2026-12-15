@@ -26,6 +26,14 @@ class InstallButtonTest(unittest.TestCase):
             self.assertEqual(button.label, "Choose a Proton Version…")
 
 
+class GameNameTest(unittest.TestCase):
+    def test_tidies_the_name(self):
+        self.assertEqual(presentation.game_name("  The Witcher 3:\tWild  Hunt ", "Witcher"), "The Witcher 3: Wild Hunt")
+
+    def test_keeps_the_current_name_if_none_is_typed(self):
+        self.assertEqual(presentation.game_name("   ", "Hades"), "Hades")
+
+
 class InstallSummaryTest(unittest.TestCase):
     def setUp(self):
         self.addCleanup(i18n.set_language, i18n.current_language())
