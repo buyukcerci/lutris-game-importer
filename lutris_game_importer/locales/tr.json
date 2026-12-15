@@ -49,5 +49,6 @@
   "open_lutris": "Lutris'i Aç",
   "install_one": "1 Oyunu Lutris'e Ekle",
   "install_many": "{count} Oyunu Lutris'e Ekle",
-  "choose_proton": "Proton Sürümü Seç…"
+  "choose_proton": "Proton Sürümü Seç…",
+  "rename": "Lutris'teki adını değiştir"
 }

@@ -19,7 +19,8 @@ another version in its settings; without Proton-CachyOS, choose one there before
 ## Use
 
 1. Click **Choose Folder…** and pick the folder your games are in, or the folder of a single game.
-2. Check the list. If a game has several `.exe` files, you can pick the right one from its menu.
+2. Check the list. The pencil next to a name changes the name the game gets in Lutris, and if a game has
+   several `.exe` files, you can pick the right one from its menu.
 3. Click **Install … to Lutris**, which says how many games you selected.
 
 ## Good to know

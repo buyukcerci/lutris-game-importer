@@ -49,5 +49,6 @@
   "open_lutris": "Open Lutris",
   "install_one": "Install 1 Game to Lutris",
   "install_many": "Install {count} Games to Lutris",
-  "choose_proton": "Choose a Proton Version…"
+  "choose_proton": "Choose a Proton Version…",
+  "rename": "Change the name it gets in Lutris"
 }
