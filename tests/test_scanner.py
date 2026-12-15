@@ -139,14 +139,24 @@ class ScannerTest(unittest.TestCase):
     def test_epic_games_launcher_list(self):
         games = "prefix/drive_c/Program Files/Epic Games"
         self.add(f"{games}/Min/x64/Hades.exe", f"{games}/Min/Hades.exe", f"{games}/Other/Other.exe")
+        self.add(f"{games}/Wing/Bin/Wingspan.exe", f"{games}/Wing/Bin/Launcher.exe", f"{games}/Wing/Bin/Updater.exe")
         self.write(f"{games}/Min/.egstore/GUID1.mancpn", "{}")
+        self.write(f"{games}/Wing/.egstore/GUID3.mancpn", "{}")
         self.write(f"{games}/Other/.egstore/GUID2.manifest", epic_manifest("Other.exe"))
         items = "prefix/drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests"
         item = {"AppName": "Min", "MainGameAppName": "Min", "InstallationGuid": "guid1", "DisplayName": "Hades®"}
         self.write(f"{items}/GUID1.item", json.dumps(item | {"LaunchExecutable": "x64\\Hades.exe"}))
         dlc = {"AppName": "Dlc", "MainGameAppName": "Min", "InstallationGuid": "GUID2", "DisplayName": "A DLC"}
         self.write(f"{items}/GUID2.item", json.dumps(dlc))
-        found = {"Hades": f"{games}/Min/x64/Hades.exe", "Other": f"{games}/Other/Other.exe"}
+        # Some records leave the main game's name empty for the main game itself.
+        base = {"AppName": "Wing", "MainGameAppName": "", "InstallationGuid": "GUID3", "DisplayName": "Wingspan",
+                "LaunchExecutable": "Bin/Wingspan.exe"}
+        self.write(f"{items}/GUID3.item", json.dumps(base))
+        found = {
+            "Hades": f"{games}/Min/x64/Hades.exe",
+            "Other": f"{games}/Other/Other.exe",
+            "Wingspan": f"{games}/Wing/Bin/Wingspan.exe",
+        }
         self.assertEqual(self.found(games), found)
 
     def test_legendary_and_heroic(self):
