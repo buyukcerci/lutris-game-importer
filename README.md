@@ -24,8 +24,14 @@ another version in its settings; without Proton-CachyOS, choose one there before
 
 ## Good to know
 
-- The name, `.exe` and arguments of GOG games are read from their `goggame-*.info` file. For other games,
-  the `.exe` is guessed from its name, location and size.
+- The name, `.exe` and arguments of a game are read from what its store recorded when it was installed:
+  - **GOG:** the `goggame-*.info` file in the game's folder.
+  - **Epic:** the list of Legendary or Heroic, the `.egstore` folder that the Epic Games Launcher keeps in the
+    game's folder, and the launcher's own list if the game is in the same Wine prefix as the launcher.
+  - **itch.io:** the receipt that the itch app keeps in the game's `.itch` folder, and the game's `.itch.toml`
+    file if its developer made one.
+
+  For other games, or if a store's records don't say, the `.exe` is guessed from its name, location and size.
 - Every game has its own Wine prefix, in `~/Games/Prefixes/<game>` by default. Save games are usually in there.
 - With the `proton-cachyos-slr` package, games use new Proton versions as your system is updated.
 - A game that is already in Lutris isn't added twice. If you tick it anyway, only its Proton version and
