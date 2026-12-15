@@ -270,6 +270,27 @@ class ScannerTest(unittest.TestCase):
         (self.root / "loop").symlink_to(self.root)
         self.assertEqual(set(self.found()), {"A"})
 
+    def test_source_is_a_wine_prefix(self):
+        """A store's launcher in Wine installs its games inside its prefix, next to Wine's own programs."""
+        drive_c = "prefix/drive_c"
+        self.add(
+            f"{drive_c}/Program Files/Epic Games/Hades/x64/Hades.exe",
+            f"{drive_c}/Program Files (x86)/Epic Games/Launcher/Portal/Binaries/Win64/EpicGamesLauncher.exe",
+            f"{drive_c}/Program Files (x86)/GOG Galaxy/GOG Galaxy Notifications Renderer.exe",
+            f"{drive_c}/Program Files (x86)/Steam/steam.exe",
+            f"{drive_c}/Program Files/Internet Explorer/iexplore.exe",
+            f"{drive_c}/Program Files/Windows NT/Accessories/wordpad.exe",
+            f"{drive_c}/GOG Games/Celeste/Celeste.exe",
+            f"{drive_c}/windows/notepad.exe",
+            f"{drive_c}/windows/system32/cmd.exe",
+        )
+        found = {
+            "Celeste": f"{drive_c}/GOG Games/Celeste/Celeste.exe",
+            "Hades": f"{drive_c}/Program Files/Epic Games/Hades/x64/Hades.exe",
+        }
+        self.assertEqual(self.found("prefix"), found)
+        self.assertEqual(self.found(drive_c), found)
+
     def test_empty(self):
         self.assertEqual(self.found(), {})
 

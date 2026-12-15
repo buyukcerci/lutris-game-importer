@@ -40,11 +40,20 @@ LAYOUT_DIRS = {
     "wingdk", "dx11", "dx12",
 }  # fmt: skip
 
+# Wine's and Proton's own folders in drive_c, and those of store launchers installed there.
+# Only skipped when the folder chosen is a Wine prefix: elsewhere a library may well have
+# e.g. a folder called "Windows" for Windows games.
+WINE_DIRS = {
+    "windows", "users", "programdata", "internet explorer", "windows media player", "windows nt", "common files",
+    "steam", "gog galaxy",
+}  # fmt: skip
+
 # Executables that are never the game.
 JUNK_EXE = re.compile(
     r"^(unins|uninst|(auto)?setup|install|vc_?redist|dxsetup|dxwebsetup|dotnet|ndp\d|oalinst|physx|touchup$|cleanup$"
     r"|easyanticheat|eac(_|$|launcher)|battleye|be_?service|ue\d?prereq|cef(sharp|process|_|$)|qtwebengine|7za?$|unrar$"
-    r"|pythonw?$|ffmpeg|ffprobe|galaxy|epicwebhelper|steamcmd|notification_helper|createdump|dowser$)"
+    r"|pythonw?$|ffmpeg|ffprobe|galaxy|epicgameslauncher|epiconlineservices|epicwebhelper|steamcmd|notification_helper"
+    r"|createdump|dowser$)"
     r"|crash_?(handler|report|send|pad|dump|client|upload)|(bug|error)_?report|send_?dmp|redist|webhelper|subprocess",
     re.IGNORECASE,
 )
@@ -87,8 +96,28 @@ def find_games(source: str | os.PathLike[str]) -> list[GameCandidate]:
     """Return the games installed in 'source', which may be a folder of games or one game's folder."""
     root = Path(source).expanduser().resolve()
     games: list[GameCandidate] = []
-    _collect_games(root, 0, games, set(), read_legendary_games())
+    legendary = read_legendary_games()
+    drive_c = _drive_c(root)
+    if drive_c:
+        # A Wine prefix, e.g. that of a store's launcher. Its games are in 'Program Files' or
+        # in folders of their own such as 'GOG Games', next to Wine's own.
+        visited = {root, drive_c.resolve()}
+        for folder in _subdirs(drive_c):
+            name = folder.name.lower()
+            if name.startswith("program files"):
+                _collect_library(folder, 1, games, visited, legendary, skip=WINE_DIRS)
+            elif name not in WINE_DIRS | JUNK_DIRS:
+                _collect_games(folder, 1, games, visited, legendary)
+    else:
+        _collect_games(root, 0, games, set(), legendary)
     return sorted(games, key=lambda game: game.name.casefold())
+
+
+def _drive_c(root: Path) -> Path | None:
+    """The drive_c of the Wine prefix that 'root' is, or is the drive_c of."""
+    if root.name.lower() == "drive_c" and root.is_dir():
+        return root
+    return root / "drive_c" if _is_wine_prefix(root) else None
 
 
 def _collect_games(
@@ -105,9 +134,22 @@ def _collect_games(
             games.append(game)
             return
 
+    _collect_library(directory, depth, games, visited, legendary)
+
+
+def _collect_library(
+    directory: Path,
+    depth: int,
+    games: list[GameCandidate],
+    visited: set[Path],
+    legendary: dict[str, dict],
+    skip: set[str] | frozenset[str] = frozenset(),
+) -> None:
+    """Look for games in the folders of 'directory', which isn't a game itself."""
+    visited.add(directory.resolve())
     if depth < MAX_GAME_DEPTH:
         for child in _subdirs(directory):
-            if child.name.lower() not in JUNK_DIRS:
+            if child.name.lower() not in JUNK_DIRS | skip:
                 _collect_games(child, depth + 1, games, visited, legendary)
 
 
