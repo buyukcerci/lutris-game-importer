@@ -1,14 +1,75 @@
 #!/bin/sh
 # Add the app to the application menu and the desktop. Run it again after moving this folder.
+# The app uses the system's Lutris if it is recent enough, and Lutris' Flatpak otherwise;
+# with both installed, --native or --flatpak picks one.
 set -eu
 
 app_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 data_dir=${XDG_DATA_HOME:-$HOME/.local/share}
 desktop_dir=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")
 launcher=$data_dir/applications/lutris-game-importer.desktop
+flatpak_id=net.lutris.Lutris
 
-if ! /usr/bin/python3 -c 'import gi, lutris, PIL' 2>/dev/null; then
-    echo "Lutris was not found. Install it first: sudo pacman -S lutris umu-launcher" >&2
+case ${1:-} in
+    "") mode=auto ;;
+    --native) mode=native ;;
+    --flatpak) mode=flatpak ;;
+    *)
+        echo "Usage: $0 [--native | --flatpak]" >&2
+        exit 2
+        ;;
+esac
+
+# lutris_game_importer/system.py knows the distributions and which Lutris the app needs
+system() {
+    (cd "$app_dir" && python3 -m lutris_game_importer.system "$@")
+}
+
+native_version=$(/usr/bin/python3 -c 'import gi, PIL, lutris; print(lutris.__version__)' 2>/dev/null) || native_version=
+native_ok=false
+if [ -n "$native_version" ] && system supported-lutris "$native_version"; then
+    native_ok=true
+fi
+flatpak_ok=false
+if command -v flatpak >/dev/null 2>&1 && flatpak info "$flatpak_id" >/dev/null 2>&1; then
+    flatpak_ok=true
+fi
+
+if [ "$mode" = auto ]; then
+    if $native_ok; then
+        mode=native
+    elif $flatpak_ok; then
+        mode=flatpak
+    fi
+fi
+
+if [ "$mode" = flatpak ] && $flatpak_ok; then
+    # The app runs inside Lutris' Flatpak, with its Python and Lutris modules. The
+    # Flatpak sees the home folder already; this lets it read the app from anywhere.
+    exec_line="flatpak run --command=python3 \"--filesystem=$app_dir:ro\" $flatpak_id \"$app_dir/main.py\""
+    lutris_kind="Lutris' Flatpak"
+elif [ "$mode" = native ] && $native_ok; then
+    exec_line="/usr/bin/python3 \"$app_dir/main.py\""
+    lutris_kind="the system's Lutris"
+elif [ "$mode" = flatpak ]; then
+    echo "Lutris' Flatpak was not found. Install it first: flatpak install flathub $flatpak_id" >&2
+    exit 1
+else
+    if [ -n "$native_version" ]; then
+        echo "Lutris $native_version is too old for this app." >&2
+    else
+        echo "Lutris was not found." >&2
+    fi
+    if command -v python3 >/dev/null 2>&1; then
+        hint=$(system lutris-hint)
+        echo "Install a recent one first: $hint" >&2
+        if [ -n "$native_version" ] && [ "$hint" != "flatpak install flathub $flatpak_id" ]; then
+            # The distribution's package may still be too old on some releases and derivatives
+            echo "If your distribution has no newer Lutris, use its Flatpak: flatpak install flathub $flatpak_id" >&2
+        fi
+    else
+        echo "Install a recent one first: flatpak install flathub $flatpak_id" >&2
+    fi
     exit 1
 fi
 
@@ -19,7 +80,7 @@ Type=Application
 Name=Lutris Game Importer
 Comment=Add installed games to Lutris
 Comment[tr]=Kurulu oyunları Lutris'e ekler
-Exec=/usr/bin/python3 "$app_dir/main.py"
+Exec=$exec_line
 Icon=$app_dir/assets/lutris-game-importer.svg
 Terminal=false
 Categories=Game;
@@ -27,4 +88,4 @@ StartupWMClass=lutris-game-importer
 EOF
 chmod 755 "$launcher"
 cp "$launcher" "$desktop_dir/"
-echo "Installed: $desktop_dir/lutris-game-importer.desktop"
+echo "Installed for $lutris_kind: $desktop_dir/lutris-game-importer.desktop"

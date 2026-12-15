@@ -5,16 +5,46 @@ Proton set up and desktop shortcuts created.
 
 ## Install
 
+The app needs Lutris 0.5.23 or newer, either your distribution's package or the Flatpak. Install one:
+
+| Distribution | Command |
+| --- | --- |
+| Arch, CachyOS, Manjaro | `sudo pacman -S --needed lutris umu-launcher` |
+| Fedora 44 or newer | `sudo dnf install lutris` |
+| openSUSE Tumbleweed | `sudo zypper install lutris` |
+| Debian, Ubuntu, Linux Mint and others | `flatpak install flathub net.lutris.Lutris` |
+
+Debian and Ubuntu ship an older Lutris, so use the Flatpak there. Lutris needs
+[umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) to run Proton; the Flatpak includes it, and
+your distribution may have a package for it.
+
+Then run:
+
 ```sh
-sudo pacman -S --needed lutris umu-launcher
 ./install.sh
 ```
 
 This adds a launcher to the desktop and the application menu. Run `install.sh` again if you move this folder.
+It uses the system's Lutris if it is recent enough, and the Flatpak otherwise; with both, `./install.sh --native`
+or `./install.sh --flatpak` picks one. If Lutris is missing or too old, it tells you the command to install it,
+and offers the Flatpak too when your distribution's Lutris is too old.
 
 You also need a Proton version that Lutris can use, such as Proton-CachyOS (`proton-cachyos-slr` in the CachyOS
-repositories), GE-Proton or one installed by Steam. The app uses the latest Proton-CachyOS unless you choose
-another version in its settings; without Proton-CachyOS, choose one there before adding games.
+repositories), GE-Proton, which Lutris can download, or one installed by Steam. The app uses the latest
+Proton-CachyOS unless you choose another version in its settings; without Proton-CachyOS, choose one there
+before adding games.
+
+### With Lutris' Flatpak
+
+The app then runs inside Lutris' Flatpak, so it sees what Lutris sees:
+
+- Games and Wine prefixes in your home folder, `~/Games`, `/media` and `/run/media` work as they are. For a
+  folder elsewhere, such as `/mnt/games`, give Lutris access first:
+  `flatpak override --user --filesystem=/mnt/games net.lutris.Lutris`. The app tells you if a folder needs this.
+- Proton versions installed for the whole system, in `/usr/share/steam/compatibilitytools.d`, are out of the
+  Flatpak's reach, including the `proton-cachyos-slr` package. Those in Steam's library or in
+  `~/.local/share/Steam/compatibilitytools.d` work, and Lutris can download GE-Proton.
+- Lutris keeps its games in `~/.var/app/net.lutris.Lutris`, apart from those of a system Lutris.
 
 ## Use
 
@@ -51,7 +81,8 @@ to e.g. `de.json` and translate the texts; no code needs to change. The tests ch
 
 ## Development
 
-`scanner.py` finds the games and `backend.py` adds them to Lutris. `gui.py` is the window, with the settings in
+`scanner.py` finds the games and `backend.py` adds them to Lutris. `system.py` knows the distributions and
+whether Lutris is a Flatpak; `install.sh` uses it too. `gui.py` is the window, with the settings in
 `settings_page.py` and shared widgets in `widgets.py`. `settings.py` stores the settings and `i18n.py` loads the
 translations. Run the tests with `python3 -m unittest`; GitHub runs them too, on every push and pull
 request.

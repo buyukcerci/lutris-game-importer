@@ -1,5 +1,6 @@
 """Add games to Lutris, using Lutris' own modules so that the result is the same as
-with its 'Add locally installed game' dialog."""
+with its 'Add locally installed game' dialog. With Lutris' Flatpak, the whole app runs
+inside the Flatpak (see install.sh), so these are the Flatpak's modules and folders."""
 
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ _lutris_bin = os.path.dirname(os.path.realpath(shutil.which("lutris") or "/usr/b
 sys.path.insert(0, os.path.normpath(os.path.join(_lutris_bin, "../lib/lutris")))
 
 from gi.repository import Gio, GLib  # noqa: E402
+import lutris  # noqa: E402
 from lutris import settings  # noqa: E402
 from lutris.config import LutrisConfig, make_game_config_id  # noqa: E402
 from lutris.database import games as games_db  # noqa: E402
@@ -34,6 +36,7 @@ from lutris.util.wine import proton  # noqa: E402
 from lutris.util.wine.wine import clear_wine_version_cache  # noqa: E402
 from PIL import Image  # noqa: E402
 
+from . import system  # noqa: E402
 from .i18n import t  # noqa: E402
 from .scanner import Executable, GameCandidate  # noqa: E402
 from .settings import Settings  # noqa: E402
@@ -41,6 +44,10 @@ from .settings import Settings  # noqa: E402
 
 class BackendError(Exception):
     """A problem to show to the user."""
+
+
+class LutrisTooOld(BackendError):
+    """The installed Lutris is older than MIN_LUTRIS_VERSION."""
 
 
 @dataclass
@@ -68,6 +75,8 @@ class ExistingGame:
 
 def initialize() -> None:
     """Create Lutris' folders and database if Lutris has never been started."""
+    if not system.is_supported_lutris(lutris.__version__):
+        raise LutrisTooOld(t("lutris_too_old", version=lutris.__version__))
     if not os.path.exists(settings.DB_PATH):
         init_dirs()
         syncdb()
@@ -216,7 +225,14 @@ def create_shortcuts(game: Game, desktop: bool, menu: bool) -> None:
     if desktop:
         _improve_shortcut(game, Path(xdgshortcuts.get_launcher_path(game.slug, game.id)))
     if menu:
-        _improve_shortcut(game, Path(xdgshortcuts.get_menu_launcher_path(game.slug, game.id)))
+        _improve_shortcut(game, _menu_launcher_path(game))
+
+
+def _menu_launcher_path(game: Game) -> Path:
+    if system.in_flatpak():
+        # Lutris' Flatpak writes it to the host's menu folder, but looks for it in its own
+        return system.menu_folder() / xdgshortcuts.get_xdg_basename(game.slug, game.id)
+    return Path(xdgshortcuts.get_menu_launcher_path(game.slug, game.id))
 
 
 def _improve_shortcut(game: Game, path: Path) -> None:
