@@ -46,5 +46,8 @@
   "menu_shortcuts": "Add games to the application menu",
   "about_details": "Free software under the MIT License",
   "shortcuts_on_desktop": "Their icons are on the desktop.",
-  "open_lutris": "Open Lutris"
+  "open_lutris": "Open Lutris",
+  "install_one": "Install 1 Game to Lutris",
+  "install_many": "Install {count} Games to Lutris",
+  "choose_proton": "Choose a Proton Version…"
 }

@@ -4,6 +4,28 @@ from lutris_game_importer import i18n, presentation
 from lutris_game_importer.presentation import ERROR, INFO, WARNING
 
 
+class InstallButtonTest(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(i18n.set_language, i18n.current_language())
+        i18n.set_language("en")
+
+    def test_counts_the_selected_games(self):
+        self.assertEqual(
+            presentation.install_button(1, has_proton=True),
+            presentation.InstallButton("Install 1 Game to Lutris", presentation.INSTALL),
+        )
+        self.assertEqual(presentation.install_button(5, has_proton=True).label, "Install 5 Games to Lutris")
+
+    def test_nothing_selected(self):
+        self.assertIsNone(presentation.install_button(0, has_proton=True).action)
+
+    def test_without_proton_leads_to_the_settings(self):
+        for selected in (0, 3):
+            button = presentation.install_button(selected, has_proton=False)
+            self.assertEqual(button.action, presentation.CHOOSE_PROTON)
+            self.assertEqual(button.label, "Choose a Proton Version…")
+
+
 class InstallSummaryTest(unittest.TestCase):
     def setUp(self):
         self.addCleanup(i18n.set_language, i18n.current_language())
