@@ -8,7 +8,7 @@ desktop_dir=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")
 launcher=$data_dir/applications/lutris-game-importer.desktop
 
 if ! /usr/bin/python3 -c 'import gi, lutris, PIL' 2>/dev/null; then
-    echo "Lutris was not found. Install it first: sudo pacman -S lutris proton-cachyos-slr" >&2
+    echo "Lutris was not found. Install it first: sudo pacman -S lutris umu-launcher" >&2
     exit 1
 fi
 
