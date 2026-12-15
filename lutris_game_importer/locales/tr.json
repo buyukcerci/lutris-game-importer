@@ -26,7 +26,7 @@
   "installed_count": "{count} oyun Lutris'e eklendi.",
   "failed_count": "{count} oyun eklenemedi.",
   "restart_lutris": "Lutris açık: yeni oyunları görmek için Lutris'i yeniden başlat.",
-  "runner": "Runner: {name}",
+  "runner": "Proton sürümü: {name}",
   "proton_missing": "Proton-CachyOS bulunamadı. Kurup uygulamayı yeniden aç ({command}) ya da ayarlardan başka bir Proton sürümü seç.",
   "proton_missing_choose": "Proton-CachyOS bulunamadı. Ayarlardan bir Proton sürümü seç; örneğin Lutris'in indirebildiği GE-Proton.",
   "other_runner": "Lutris'te zaten '{runner}' runner'ı ile kayıtlı",

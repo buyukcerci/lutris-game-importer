@@ -26,7 +26,7 @@
   "installed_count": "Games added to Lutris: {count}.",
   "failed_count": "Games that couldn't be added: {count}.",
   "restart_lutris": "Lutris is open: restart it to see the new games.",
-  "runner": "Runner: {name}",
+  "runner": "Proton version: {name}",
   "proton_missing": "Proton-CachyOS wasn't found. Install it and reopen the app ({command}), or choose another Proton version in the settings.",
   "proton_missing_choose": "Proton-CachyOS wasn't found. Choose a Proton version in the settings, e.g. GE-Proton, which Lutris can download.",
   "other_runner": "Already in Lutris with the '{runner}' runner",
