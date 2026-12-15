@@ -55,6 +55,33 @@ CSS = b"""
     background-color: #c01c28;
     color: #ffffff;
 }
+/* The result's own color in every theme; some draw all kinds of messages alike, others color
+   the buttons too, which then don't look like buttons. So the bar is of the kind OTHER. */
+.result-bar > revealer > box {
+    color: @theme_fg_color;
+    border-radius: 6px;
+}
+.result-bar.result-success > revealer > box {
+    background-color: mix(@theme_base_color, #2ec27e, 0.18);
+    box-shadow: inset 4px 0 #2ec27e;
+}
+.result-bar.result-warning > revealer > box {
+    background-color: mix(@theme_base_color, #e5a50a, 0.2);
+    box-shadow: inset 4px 0 #e5a50a;
+}
+.result-bar.result-error > revealer > box {
+    background-color: mix(@theme_base_color, #e01b24, 0.18);
+    box-shadow: inset 4px 0 #e01b24;
+}
+.result-bar.result-success .result-icon {
+    color: #26a269;
+}
+.result-bar.result-warning .result-icon {
+    color: #c88800;
+}
+.result-bar.result-error .result-icon {
+    color: #e01b24;
+}
 .rename-button {
     padding: 0 4px;  /* as high as the name next to it, so that the row keeps its height */
     min-height: 0;
@@ -76,10 +103,11 @@ SUCCESS = "success"
 ERROR = "error"
 STATUS_KINDS = (NEUTRAL, SUCCESS, ERROR)
 
-MESSAGE_TYPES = {
-    presentation.INFO: Gtk.MessageType.INFO,
-    presentation.WARNING: Gtk.MessageType.WARNING,
-    presentation.ERROR: Gtk.MessageType.ERROR,
+# The style and icon of the message shown after adding games
+RESULT_STYLES = {
+    presentation.INFO: ("result-success", "object-select-symbolic"),
+    presentation.WARNING: ("result-warning", "dialog-warning-symbolic"),
+    presentation.ERROR: ("result-error", "dialog-error-symbolic"),
 }
 
 
@@ -370,10 +398,18 @@ class MainWindow(Gtk.ApplicationWindow):
         content.pack_start(frame, True, True, 0)
 
         # What came of adding the games, until the next scan
-        self.result_bar = Gtk.InfoBar(show_close_button=True, revealed=False, no_show_all=True)
+        self.result_bar = Gtk.InfoBar(
+            show_close_button=True, revealed=False, no_show_all=True, message_type=Gtk.MessageType.OTHER
+        )
+        self.result_bar.get_style_context().add_class("result-bar")
+        self.result_icon = Gtk.Image(pixel_size=20, valign=Gtk.Align.CENTER, margin_start=4)
+        self.result_icon.get_style_context().add_class("result-icon")
         self.result_label = Gtk.Label(xalign=0, wrap=True)
-        self.result_label.show()
-        self.result_bar.get_content_area().add(self.result_label)
+        content_area = self.result_bar.get_content_area()
+        content_area.set_spacing(10)
+        content_area.add(self.result_icon)
+        content_area.add(self.result_label)
+        content_area.show_all()
         self.retry_button = self.result_bar.add_button(t("retry"), RESPONSE_RETRY)
         self.open_lutris_button = self.result_bar.add_button(t("open_lutris"), RESPONSE_OPEN_LUTRIS)
         self.result_bar.connect("response", self.on_result_response)
@@ -605,7 +641,13 @@ class MainWindow(Gtk.ApplicationWindow):
     # --- The result ---
 
     def show_result(self, summary: presentation.Summary, can_open_lutris: bool) -> None:
-        self.result_bar.set_message_type(MESSAGE_TYPES[summary.kind])
+        style_class, icon = RESULT_STYLES[summary.kind]
+        style = self.result_bar.get_style_context()
+        for other_class, _icon in RESULT_STYLES.values():
+            style.remove_class(other_class)
+        style.add_class(style_class)
+        self.result_icon.set_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR)
+        self.result_icon.set_pixel_size(20)
         self.result_label.set_text(summary.text)
         self.open_lutris_button.set_visible(can_open_lutris and self.backend.can_open_lutris())
         self.retry_button.set_visible(bool(self.failed_rows))
