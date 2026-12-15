@@ -20,6 +20,28 @@ class Summary:
     text: str
 
 
+# What the Install button does
+INSTALL = "install"
+CHOOSE_PROTON = "choose_proton"
+
+
+@dataclass
+class InstallButton:
+    label: str
+    action: str | None  # None if it can't be clicked
+
+
+def install_button(selected: int, has_proton: bool) -> InstallButton:
+    """Say how many games will be added, or what is missing before any can be."""
+    if not has_proton:
+        return InstallButton(t("choose_proton"), CHOOSE_PROTON)
+    if selected == 0:
+        return InstallButton(t("install"), None)
+    if selected == 1:
+        return InstallButton(t("install_one"), INSTALL)
+    return InstallButton(t("install_many", count=selected), INSTALL)
+
+
 def install_summary(added: int, failed: int, desktop_shortcuts: bool, lutris_running: bool) -> Summary:
     parts = [t("installed_count", count=added)] if added else []
     if added and desktop_shortcuts:

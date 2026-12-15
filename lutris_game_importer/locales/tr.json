@@ -46,5 +46,8 @@
   "menu_shortcuts": "Oyunları uygulama menüsüne ekle",
   "about_details": "MIT lisanslı özgür yazılım",
   "shortcuts_on_desktop": "Simgeleri masaüstünde.",
-  "open_lutris": "Lutris'i Aç"
+  "open_lutris": "Lutris'i Aç",
+  "install_one": "1 Oyunu Lutris'e Ekle",
+  "install_many": "{count} Oyunu Lutris'e Ekle",
+  "choose_proton": "Proton Sürümü Seç…"
 }

@@ -213,6 +213,7 @@ class MainWindow(Gtk.ApplicationWindow):
         content.pack_start(self.result_bar, False, False, 0)
 
         self.install_button = Gtk.Button(label=t("install"), sensitive=False)
+        self.install_action: str | None = None
         self.install_button.set_size_request(-1, 44)
         self.install_button.get_style_context().add_class("suggested-action")
         self.install_button.connect("clicked", self.on_install_clicked)
@@ -260,8 +261,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self.update_sensitivity()
 
     def update_sensitivity(self) -> None:
-        has_selection = any(row.check.get_active() for row in self.rows)
-        self.install_button.set_sensitive(bool(not self.busy and has_selection and self.proton_version))
+        selected = sum(row.check.get_active() for row in self.rows)
+        button = presentation.install_button(selected, bool(self.proton_version))
+        self.install_button.set_label(button.label)
+        self.install_action = button.action
+        self.install_button.set_sensitive(not self.busy and button.action is not None)
         self.browse_button.set_sensitive(not self.busy)
         self.list_box.set_sensitive(not self.busy)
         self.settings_page.language_dropdown.set_sensitive(not self.busy)
@@ -335,6 +339,10 @@ class MainWindow(Gtk.ApplicationWindow):
     # --- Installing ---
 
     def on_install_clicked(self, _button: Gtk.Button) -> None:
+        if self.install_action == presentation.CHOOSE_PROTON:
+            self.show_page(SETTINGS_PAGE)
+            self.settings_page.proton_dropdown.grab_focus()
+            return
         self.refresh_proton()
         rows = [row for row in self.rows if row.check.get_active()]
         if not self.proton_version or not rows:
