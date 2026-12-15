@@ -4,18 +4,17 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from . import APP_ID
+from .system import config_home
 
 logger = logging.getLogger(__name__)
 
 
 def settings_path() -> Path:
-    config_home = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
-    return Path(config_home, APP_ID, "settings.json")
+    return config_home() / APP_ID / "settings.json"
 
 
 @dataclass

@@ -18,12 +18,12 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
-from . import APP_ID, APP_NAME, i18n, presentation  # noqa: E402
+from . import APP_ID, APP_NAME, i18n, presentation, system  # noqa: E402
 from .i18n import t  # noqa: E402
 from .scanner import Executable, GameCandidate, find_games  # noqa: E402
 from .settings import Settings  # noqa: E402
 from .settings_page import SettingsPage  # noqa: E402
-from .widgets import Dropdown, choose_folder  # noqa: E402
+from .widgets import Dropdown, choose_folder, usable_folder  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -327,7 +327,8 @@ class MainWindow(Gtk.ApplicationWindow):
         if self.proton_version:
             self.status.set_text(t("runner", name=self.proton_version.label))
         else:
-            self.status.set_text(t("proton_missing", command="sudo pacman -S proton-cachyos-slr"))
+            command = system.proton_cachyos_command()
+            self.status.set_text(t("proton_missing", command=command) if command else t("proton_missing_choose"))
         self.update_sensitivity()
 
     def update_sensitivity(self) -> None:
@@ -385,6 +386,9 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def on_drag_data_received(self, _window, _context, _x, _y, data: Gtk.SelectionData, _info, _time) -> None:
         folder = presentation.folder_from_uris(data.get_uris() or [])
+        if folder and not self.busy:
+            # A folder dropped on Lutris' Flatpak may come through the document portal, as a chosen one can
+            folder = usable_folder(self, folder)
         if folder and not self.busy:
             self.show_page(GAMES_PAGE)
             self.open_folder(folder)
@@ -518,19 +522,30 @@ class MainWindow(Gtk.ApplicationWindow):
 
 class App(Gtk.Application):
     def __init__(self, settings: Settings) -> None:
-        super().__init__(application_id="io.github.lutris_game_importer")
+        # A Flatpak may only own D-Bus names below its own ID, so inside Lutris' Flatpak the
+        # app takes one of those; with any other, it couldn't start
+        if system.in_flatpak():
+            application_id = f"{system.LUTRIS_FLATPAK}.GameImporter"
+        else:
+            application_id = "io.github.lutris_game_importer"
+        super().__init__(application_id=application_id)
         self.settings = settings
         self.window: MainWindow | None = None
 
     def do_activate(self) -> None:
         if not self.window:
+            backend = None
             try:
                 from . import backend  # pylint: disable=import-outside-toplevel
 
                 backend.initialize()
             except Exception as ex:  # pylint: disable=broad-except
                 logger.exception("Lutris is not usable")
-                details = t("lutris_unusable_details", command="sudo pacman -S lutris")
+                hint = system.lutris_hint()
+                details = t("lutris_unusable_details", required=system.MIN_LUTRIS_VERSION, command=hint)
+                alternative = system.flatpak_alternative(hint)
+                if alternative and backend and isinstance(ex, backend.LutrisTooOld):
+                    details += "\n" + t("lutris_flatpak_alternative", command=alternative)
                 self.show_error(t("lutris_unusable"), f"{details}\n\n{ex}")
                 return
             provider = Gtk.CssProvider()
