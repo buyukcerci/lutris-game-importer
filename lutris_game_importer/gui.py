@@ -27,6 +27,20 @@ from .widgets import Dropdown, choose_folder  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
+# Based on the theme's colors, so that it suits light and dark ones
+CSS = b"""
+.game-row {
+    padding: 0;
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.2);
+}
+.select-all check {
+    margin-left: 0;  /* aligns it with those in the rows, which have no label */
+}
+.game-row.alternate {
+    background-color: alpha(@theme_fg_color, 0.07);
+}
+"""
+
 # The pages of the window
 GAMES_PAGE = "games"
 SETTINGS_PAGE = "settings"
@@ -52,7 +66,9 @@ class GameRow(Gtk.ListBoxRow):
 
     def __init__(self, game: GameCandidate, is_installed: bool, on_toggled: Callable[[], None]) -> None:
         super().__init__(activatable=False, selectable=False)
+        self.get_style_context().add_class("game-row")
         self.game = game
+        self.is_installed = is_installed
 
         box = Gtk.Box(spacing=12, margin=10)
         self.check = Gtk.CheckButton(active=not is_installed, valign=Gtk.Align.CENTER)
@@ -153,9 +169,21 @@ class MainWindow(Gtk.ApplicationWindow):
         self.placeholder.set_text(t("choose_folder_first"))
         self.placeholder.show()
         self.list_box.set_placeholder(self.placeholder)
-        scroller = Gtk.ScrolledWindow(shadow_type=Gtk.ShadowType.IN, hscrollbar_policy=Gtk.PolicyType.NEVER)
+        scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroller.add(self.list_box)
-        content.pack_start(scroller, True, True, 0)
+
+        # Above the list rather than in it, so that it stays in view. The margin is that of the rows.
+        self.select_all = Gtk.CheckButton(label=t("select_all"), margin=10, halign=Gtk.Align.START)
+        self.select_all.get_style_context().add_class("select-all")
+        self.select_all.get_child().set_margin_start(8)
+        self.select_all_handler = self.select_all.connect("toggled", self.on_select_all_toggled)
+        games_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        games_box.pack_start(self.select_all, False, False, 0)
+        games_box.pack_start(Gtk.Separator(), False, False, 0)
+        games_box.pack_start(scroller, True, True, 0)
+        frame = Gtk.Frame()
+        frame.add(games_box)
+        content.pack_start(frame, True, True, 0)
 
         self.install_button = Gtk.Button(label=t("install"), sensitive=False)
         self.install_button.set_size_request(-1, 44)
@@ -210,6 +238,26 @@ class MainWindow(Gtk.ApplicationWindow):
         self.browse_button.set_sensitive(not self.busy)
         self.list_box.set_sensitive(not self.busy)
         self.settings_page.language_dropdown.set_sensitive(not self.busy)
+        self.update_select_all()
+
+    @property
+    def new_rows(self) -> list[GameRow]:
+        """The games that aren't in Lutris yet."""
+        return [row for row in self.rows if not row.is_installed]
+
+    def update_select_all(self) -> None:
+        """Show whether all, some or none of the new games are selected."""
+        selected = [row.check.get_active() for row in self.new_rows]
+        with self.select_all.handler_block(self.select_all_handler):
+            self.select_all.set_active(bool(selected) and all(selected))
+            self.select_all.set_inconsistent(any(selected) and not all(selected))
+        self.select_all.set_sensitive(bool(selected) and not self.busy)
+
+    def on_select_all_toggled(self, _check: Gtk.CheckButton) -> None:
+        # Leaves out games that are in Lutris already, as adding those changes their Proton version
+        active = self.select_all.get_active()
+        for row in self.new_rows:
+            row.check.set_active(active)
 
     def set_busy(self, busy: bool) -> None:
         self.busy = busy
@@ -244,8 +292,11 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def on_scan_done(self, found: list[tuple[GameCandidate, bool]] | None, error: Exception | None) -> None:
         self.placeholder.set_text(t("scan_failed", error=error) if error else t("no_games_found"))
-        for game, is_installed in found or []:
-            self.list_box.add(GameRow(game, is_installed, self.update_sensitivity))
+        for index, (game, is_installed) in enumerate(found or []):
+            row = GameRow(game, is_installed, self.update_sensitivity)
+            if index % 2:
+                row.get_style_context().add_class("alternate")
+            self.list_box.add(row)
         self.list_box.show_all()
         self.set_busy(False)
 
@@ -278,6 +329,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 row.status.set_text(t("game_failed", error=error))
             else:
                 row.status.set_text(t("game_installed"))
+                row.is_installed = True
                 row.check.set_active(False)
                 installed.append(game)
             self.install_next(remaining, proton_version, settings, installed, failures + bool(error))
@@ -316,6 +368,11 @@ class App(Gtk.Application):
                 details = t("lutris_unusable_details", command="sudo pacman -S lutris")
                 self.show_error(t("lutris_unusable"), f"{details}\n\n{ex}")
                 return
+            provider = Gtk.CssProvider()
+            provider.load_from_data(CSS)
+            Gtk.StyleContext.add_provider_for_screen(
+                Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
+            )
             self.window = MainWindow(self, backend, self.settings)
         self.window.present()
 
