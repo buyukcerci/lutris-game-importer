@@ -53,4 +53,5 @@ to e.g. `de.json` and translate the texts; no code needs to change. The tests ch
 
 `scanner.py` finds the games and `backend.py` adds them to Lutris. `gui.py` is the window, with the settings in
 `settings_page.py` and shared widgets in `widgets.py`. `settings.py` stores the settings and `i18n.py` loads the
-translations. Run the tests with `python3 -m unittest`.
+translations. Run the tests with `python3 -m unittest`; GitHub runs them too, on every push and pull
+request.
