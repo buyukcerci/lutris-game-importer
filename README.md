@@ -48,9 +48,12 @@ The app then runs inside Lutris' Flatpak, so it sees what Lutris sees:
 
 ## Use
 
-1. Click **Choose Folder…** and pick the folder your games are in, or the folder of a single game.
-2. Check the list. If a game has several `.exe` files, you can pick the right one from its menu.
-3. Click **Install to Lutris**.
+1. Click **Choose Folder…** and pick the folder your games are in, or the folder of a single game. You can
+   also drop the folder on the window. The button next to it, or F5, looks for games in it again.
+2. Check the list. The pencil next to a name changes the name the game gets in Lutris, and if a game has
+   several `.exe` files, you can pick the right one from its menu.
+3. Click **Install … to Lutris**, which says how many games you selected. While games are added, the same
+   button stops after the current one. If some couldn't be added, **Try Again** tries just those.
 
 ## Good to know
 
