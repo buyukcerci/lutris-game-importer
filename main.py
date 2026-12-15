@@ -1,5 +1,6 @@
 #!/usr/bin/python3
-"""Start the app. Uses the system's Python, since that's where Lutris is installed."""
+"""Start the app. Uses the Python that Lutris runs with: the system's, or that of Lutris'
+Flatpak (see install.sh)."""
 
 import sys
 

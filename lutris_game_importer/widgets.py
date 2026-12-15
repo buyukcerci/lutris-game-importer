@@ -8,8 +8,9 @@ from pathlib import Path
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, Pango  # noqa: E402
+from gi.repository import Gio, GLib, Gtk, Pango  # noqa: E402
 
+from . import system  # noqa: E402
 from .i18n import t  # noqa: E402
 
 
@@ -106,4 +107,46 @@ def choose_folder(parent: Gtk.Window, title: str, start: Path) -> Path | None:
     accepted = dialog.run() == Gtk.ResponseType.ACCEPT
     filename = dialog.get_filename()
     dialog.destroy()
-    return Path(filename) if accepted and filename else None
+    if not (accepted and filename):
+        return None
+    return usable_folder(parent, Path(filename))
+
+
+def usable_folder(parent: Gtk.Window, folder: Path) -> Path | None:
+    """The folder, chosen or dropped on a window, or None after telling the user how to give
+    Lutris' Flatpak access to it."""
+    if not system.is_portal_path(folder):
+        return folder
+    # Lutris' Flatpak has no access to the folder, so the desktop lent it through the
+    # document portal. Games and prefixes there would break once that ends.
+    host_folder = _host_path(folder) or Path("/path/to/folder")
+    message = Gtk.MessageDialog(
+        transient_for=parent, modal=True, message_type=Gtk.MessageType.ERROR,
+        buttons=Gtk.ButtonsType.CLOSE, text=t("folder_not_shared"),
+    )  # fmt: skip
+    message.format_secondary_text(t("folder_not_shared_details", command=system.share_folder_command(host_folder)))
+    message.run()
+    message.destroy()
+    return None
+
+
+def _host_path(path: Path) -> Path | None:
+    """Where a path from the document portal is outside the Flatpak, if the portal says."""
+    parts = path.parts
+    index = parts.index("doc") + 1  # /run/user/<uid>/doc/<id>/<name>/...
+    if len(parts) <= index:
+        return None
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        reply = bus.call_sync(
+            "org.freedesktop.portal.Documents", "/org/freedesktop/portal/documents",
+            "org.freedesktop.portal.Documents", "GetHostPaths", GLib.Variant("(as)", ([parts[index]],)),
+            GLib.VariantType("(a{say})"), Gio.DBusCallFlags.NONE, 1000,
+        )  # fmt: skip
+        host = reply.unpack()[0].get(parts[index])
+    except GLib.Error:
+        return None
+    if not host:
+        return None
+    # The document is the chosen folder itself, below which the rest of the path lies
+    return Path(bytes(host).rstrip(b"\0").decode("utf-8", "surrogateescape"), *parts[index + 2 :])
