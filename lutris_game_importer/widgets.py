@@ -29,12 +29,15 @@ class Dropdown(Gtk.MenuButton):
         active_id: str,
         on_selected: Callable[[str], None] | None = None,
         max_width_chars: int = 44,
+        width_chars: int | None = None,
     ) -> None:
-        """'choices' maps the ID of each choice to its label."""
+        """'choices' maps the ID of each choice to its label. With 'width_chars', the button is
+        that wide whatever its choice, e.g. so that those in a list line up."""
         super().__init__(valign=Gtk.Align.CENTER)
         self.choices = choices
         self.active_id = active_id
         self.on_selected = on_selected
+        self.width_chars = width_chars
 
         box = Gtk.Box(spacing=8)
         self.label = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE, max_width_chars=max_width_chars)
@@ -78,7 +81,8 @@ class Dropdown(Gtk.MenuButton):
         text = self.choices[self.active_id]
         self.label.set_text(text)
         # Reserve the space, or a long label next to the button would squeeze this one
-        self.label.set_width_chars(min(len(text), self.label.get_max_width_chars()))
+        width = self.width_chars if self.width_chars is not None else len(text)
+        self.label.set_width_chars(min(width, self.label.get_max_width_chars()))
         for choice_id, check_mark in self.check_marks.items():
             check_mark.set_opacity(choice_id == self.active_id)
 

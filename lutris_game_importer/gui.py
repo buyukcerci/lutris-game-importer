@@ -31,13 +31,10 @@ logger = logging.getLogger(__name__)
 CSS = b"""
 .game-row {
     padding: 0;
-    border-bottom: 1px solid alpha(@theme_fg_color, 0.2);
+    border-bottom: 1px solid alpha(@theme_fg_color, 0.12);
 }
 .select-all check {
     margin-left: 0;  /* aligns it with those in the rows, which have no label */
-}
-.game-row.alternate {
-    background-color: alpha(@theme_fg_color, 0.07);
 }
 .rename-button {
     padding: 0 4px;  /* as high as the name next to it, so that the row keeps its height */
@@ -79,10 +76,19 @@ def run_async(work: Callable, on_done: Callable) -> None:
 class GameRow(Gtk.ListBoxRow):
     """A found game, with a choice of executables if there are several."""
 
+    # As wide as the choice of executables, so that those of all rows line up
+    EXECUTABLE_WIDTH_CHARS = 36
+
     def __init__(
-        self, game: GameCandidate, installed_executable: Path | None, on_toggled: Callable[[], None]
+        self,
+        game: GameCandidate,
+        installed_executable: Path | None,
+        on_toggled: Callable[[], None],
+        executable_size_group: Gtk.SizeGroup | None = None,
     ) -> None:
-        """'installed_executable' is what the game runs in Lutris, if it's there already."""
+        """'installed_executable' is what the game runs in Lutris, if it's there already. The
+        executables of the rows in 'executable_size_group' get the same height, whether they
+        can be chosen or not, so that all rows are as high."""
         super().__init__(activatable=False, selectable=False)
         self.get_style_context().add_class("game-row")
         self.game = game
@@ -101,14 +107,18 @@ class GameRow(Gtk.ListBoxRow):
         labels = [str(path.relative_to(game.directory)) for path in paths]
         self.dropdown: Dropdown | None = None
         if len(labels) > 1:
-            self.dropdown = Dropdown({str(index): label for index, label in enumerate(labels)}, "0")
+            self.dropdown = Dropdown(
+                {str(index): label for index, label in enumerate(labels)}, "0", width_chars=self.EXECUTABLE_WIDTH_CHARS
+            )
             self.dropdown.set_halign(Gtk.Align.START)
             self.dropdown.set_tooltip_text(t("executable_tooltip"))
-            details.pack_start(self.dropdown, False, False, 0)
+            executable = self.dropdown
         else:
-            exe_label = Gtk.Label(label=labels[0], xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE)
-            exe_label.get_style_context().add_class("dim-label")
-            details.pack_start(exe_label, False, False, 0)
+            executable = Gtk.Label(label=labels[0], xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE)
+            executable.get_style_context().add_class("dim-label")
+        if executable_size_group:
+            executable_size_group.add_widget(executable)
+        details.pack_start(executable, False, False, 0)
         details.set_tooltip_text(str(game.directory))
         box.pack_start(details, True, True, 0)
 
@@ -425,11 +435,9 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def on_scan_done(self, found: list[tuple[GameCandidate, Path | None]] | None, error: Exception | None) -> None:
         self.placeholder.set_text(t("scan_failed", error=error) if error else t("no_games_found"))
-        for index, (game, installed_executable) in enumerate(found or []):
-            row = GameRow(game, installed_executable, self.update_sensitivity)
-            if index % 2:
-                row.get_style_context().add_class("alternate")
-            self.list_box.add(row)
+        executable_size_group = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
+        for game, installed_executable in found or []:
+            self.list_box.add(GameRow(game, installed_executable, self.update_sensitivity, executable_size_group))
         self.list_box.show_all()
         self.set_busy(False)
 
