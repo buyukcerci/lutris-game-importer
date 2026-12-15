@@ -82,6 +82,10 @@ CSS = b"""
 .result-bar.result-error .result-icon {
     color: #e01b24;
 }
+.install-button {
+    padding-left: 16px;
+    padding-right: 16px;
+}
 .rename-button {
     padding: 0 4px;  /* as high as the name next to it, so that the row keeps its height */
     min-height: 0;
@@ -415,15 +419,17 @@ class MainWindow(Gtk.ApplicationWindow):
         self.result_bar.connect("response", self.on_result_response)
         content.pack_start(self.result_bar, False, False, 0)
 
-        self.install_button = Gtk.Button(label=t("install"), sensitive=False)
+        # The Proton version or what is going on, with the button that acts on the games next to it
+        bottom_bar = Gtk.Box(spacing=12)
+        self.status = Gtk.Label(xalign=0, wrap=True, max_width_chars=60, valign=Gtk.Align.CENTER)
+        bottom_bar.pack_start(self.status, True, True, 0)
+        self.install_button = Gtk.Button(label=t("install"), sensitive=False, valign=Gtk.Align.CENTER)
         self.install_action: str | None = None
-        self.install_button.set_size_request(-1, 44)
         self.install_button.get_style_context().add_class("suggested-action")
+        self.install_button.get_style_context().add_class("install-button")
         self.install_button.connect("clicked", self.on_install_clicked)
-        content.pack_start(self.install_button, False, False, 0)
-
-        self.status = Gtk.Label(xalign=0, wrap=True)
-        content.pack_start(self.status, False, False, 0)
+        bottom_bar.pack_end(self.install_button, False, False, 0)
+        content.pack_start(bottom_bar, False, False, 0)
         return content
 
     def build_settings_page(self) -> Gtk.Widget:
@@ -460,9 +466,13 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def refresh_proton(self) -> None:
         self.proton_version = self.backend.find_proton(self.settings.proton)
+        # Dim unless something is wrong
+        style = self.status.get_style_context()
         if self.proton_version:
             self.status.set_text(t("runner", name=self.proton_version.label))
+            style.add_class("dim-label")
         else:
+            style.remove_class("dim-label")
             command = system.proton_cachyos_command()
             self.status.set_text(t("proton_missing", command=command) if command else t("proton_missing_choose"))
         self.update_sensitivity()
@@ -632,7 +642,7 @@ class MainWindow(Gtk.ApplicationWindow):
             len(installed), len(self.failed_rows), settings.desktop_shortcuts, lutris_running, stopped
         )
         self.show_result(summary, can_open_lutris=bool(installed) and not lutris_running)
-        self.refresh_proton()  # shows the runner again in place of "Adding to Lutris…"
+        self.refresh_proton()  # shows the Proton version again in place of "Adding to Lutris…"
         self.set_busy(False)
         if installed and settings.download_artwork:
             # Just decoration, so there's no need to wait for it or to report a failure
