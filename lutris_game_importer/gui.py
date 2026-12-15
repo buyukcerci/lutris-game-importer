@@ -52,6 +52,7 @@ SETTINGS_PAGE = "settings"
 
 # The buttons of the message shown after adding games
 RESPONSE_OPEN_LUTRIS = 1
+RESPONSE_RETRY = 2
 
 MESSAGE_TYPES = {
     presentation.INFO: Gtk.MessageType.INFO,
@@ -188,6 +189,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self.proton_version = None
         self.folder: Path | None = None
         self.busy = False
+        self.installing = False
+        self.stop_requested = False
+        self.failed_rows: list[GameRow] = []
 
         self.header = Gtk.HeaderBar(show_close_button=True)
         self.back_button = Gtk.Button.new_from_icon_name("go-previous-symbolic", Gtk.IconSize.BUTTON)
@@ -270,6 +274,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.result_label = Gtk.Label(xalign=0, wrap=True)
         self.result_label.show()
         self.result_bar.get_content_area().add(self.result_label)
+        self.retry_button = self.result_bar.add_button(t("retry"), RESPONSE_RETRY)
         self.open_lutris_button = self.result_bar.add_button(t("open_lutris"), RESPONSE_OPEN_LUTRIS)
         self.result_bar.connect("response", self.on_result_response)
         content.pack_start(self.result_bar, False, False, 0)
@@ -327,10 +332,16 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def update_sensitivity(self) -> None:
         selected = sum(row.check.get_active() for row in self.rows)
-        button = presentation.install_button(selected, bool(self.proton_version))
+        button = presentation.install_button(selected, bool(self.proton_version), self.installing, self.stop_requested)
         self.install_button.set_label(button.label)
         self.install_action = button.action
-        self.install_button.set_sensitive(not self.busy and button.action is not None)
+        # Only stopping can be done while busy, and that only while adding games
+        self.install_button.set_sensitive(button.action is not None and (self.installing or not self.busy))
+        style = self.install_button.get_style_context()
+        if self.installing:
+            style.remove_class("suggested-action")
+        else:
+            style.add_class("suggested-action")
         self.browse_button.set_sensitive(not self.busy)
         self.rescan_button.set_sensitive(not self.busy and self.folder is not None)
         self.list_box.set_sensitive(not self.busy)
@@ -394,6 +405,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.folder_entry.set_text(str(folder))
         for row in self.rows:
             row.destroy()
+        self.failed_rows = []
         self.hide_result()
         self.placeholder.set_text(t("scanning"))
         self.set_busy(True)
@@ -424,21 +436,27 @@ class MainWindow(Gtk.ApplicationWindow):
             self.show_page(SETTINGS_PAGE)
             self.settings_page.proton_dropdown.grab_focus()
             return
+        if self.install_action == presentation.STOP:
+            self.stop_requested = True  # once the game being added is done
+            self.update_sensitivity()
+            return
         self.refresh_proton()
         rows = [row for row in self.rows if row.check.get_active()]
         if not self.proton_version or not rows:
             self.update_sensitivity()
             return
+        self.hide_result()
+        self.installing = True
+        self.stop_requested = False
+        self.failed_rows = []
         self.set_busy(True)
         self.status.set_text(t("installing"))
         # Keep to the current settings, even if they are changed meanwhile
-        self.install_next(rows, self.proton_version, replace(self.settings), [], 0)
+        self.install_next(rows, self.proton_version, replace(self.settings), [])
 
-    def install_next(
-        self, rows: list[GameRow], proton_version, settings: Settings, installed: list, failures: int
-    ) -> None:
-        if not rows:
-            self.on_install_done(settings, installed, failures)
+    def install_next(self, rows: list[GameRow], proton_version, settings: Settings, installed: list) -> None:
+        if not rows or self.stop_requested:
+            self.on_install_done(settings, installed, stopped=len(rows))
             return
         row, *remaining = rows
         row.status.set_text(t("game_installing"))
@@ -448,16 +466,23 @@ class MainWindow(Gtk.ApplicationWindow):
         def on_done(game, error: Exception | None) -> None:
             if error:
                 row.status.set_text(t("game_failed", error=error))
+                row.status.set_tooltip_text(str(error))  # in case the row cuts it short
+                self.failed_rows.append(row)
             else:
+                row.status.set_tooltip_text(None)
                 row.mark_installed()
                 installed.append(game)
-            self.install_next(remaining, proton_version, settings, installed, failures + bool(error))
+            self.install_next(remaining, proton_version, settings, installed)
 
         run_async(lambda: self.backend.install_game(row.game, executable, proton_version, settings), on_done)
 
-    def on_install_done(self, settings: Settings, installed: list, failures: int) -> None:
+    def on_install_done(self, settings: Settings, installed: list, stopped: int) -> None:
+        self.installing = False
+        self.stop_requested = False
         lutris_running = bool(installed) and self.backend.is_lutris_running()
-        summary = presentation.install_summary(len(installed), failures, settings.desktop_shortcuts, lutris_running)
+        summary = presentation.install_summary(
+            len(installed), len(self.failed_rows), settings.desktop_shortcuts, lutris_running, stopped
+        )
         self.show_result(summary, can_open_lutris=bool(installed) and not lutris_running)
         self.refresh_proton()  # shows the runner again in place of "Adding to Lutris…"
         self.set_busy(False)
@@ -465,13 +490,13 @@ class MainWindow(Gtk.ApplicationWindow):
             # Just decoration, so there's no need to wait for it or to report a failure
             run_async(lambda: self.backend.download_artwork(installed), lambda _result, _error: None)
 
-
     # --- The result ---
 
     def show_result(self, summary: presentation.Summary, can_open_lutris: bool) -> None:
         self.result_bar.set_message_type(MESSAGE_TYPES[summary.kind])
         self.result_label.set_text(summary.text)
         self.open_lutris_button.set_visible(can_open_lutris and self.backend.can_open_lutris())
+        self.retry_button.set_visible(bool(self.failed_rows))
         self.result_bar.show()
         self.result_bar.set_revealed(True)
 
@@ -480,10 +505,15 @@ class MainWindow(Gtk.ApplicationWindow):
         self.result_bar.hide()
 
     def on_result_response(self, _bar: Gtk.InfoBar, response: int) -> None:
+        self.hide_result()
         if response == RESPONSE_OPEN_LUTRIS:
             if not self.backend.open_lutris():
                 logger.warning("Lutris couldn't be opened")
-        self.hide_result()
+        elif response == RESPONSE_RETRY:
+            # Just the games that failed, not others that were ticked again meanwhile
+            for row in self.rows:
+                row.check.set_active(row in self.failed_rows)
+            self.on_install_clicked(self.install_button)
 
 
 class App(Gtk.Application):

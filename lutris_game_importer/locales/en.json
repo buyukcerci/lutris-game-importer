@@ -51,5 +51,9 @@
   "install_many": "Install {count} Games to Lutris",
   "choose_proton": "Choose a Proton Version…",
   "rename": "Change the name it gets in Lutris",
-  "rescan": "Look for games again (F5)"
+  "rescan": "Look for games again (F5)",
+  "stop": "Stop",
+  "stopping": "Stopping after this game…",
+  "retry": "Try Again",
+  "stopped_count": "Games not added because you stopped: {count}."
 }
