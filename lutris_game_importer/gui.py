@@ -367,24 +367,23 @@ class MainWindow(Gtk.ApplicationWindow):
     def build_games_page(self) -> Gtk.Widget:
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=16)
 
-        folder_box = Gtk.Box(spacing=8)
-        folder_box.pack_start(Gtk.Label(label=t("source_folder")), False, False, 0)
-        self.folder_entry = Gtk.Entry(editable=False, can_focus=False, placeholder_text=t("source_folder_hint"))
-        folder_box.pack_start(self.folder_entry, True, True, 0)
+        # Shown once a folder was chosen. Until then, the list offers to choose one.
+        self.folder_box = Gtk.Box(spacing=8)
+        self.folder_box.pack_start(Gtk.Image(icon_name="folder-symbolic"), False, False, 0)
+        self.folder_label = Gtk.Label(xalign=0, ellipsize=Pango.EllipsizeMode.START, selectable=True)
+        self.folder_label.set_can_focus(False)
+        self.folder_box.pack_start(self.folder_label, True, True, 0)
         self.browse_button = Gtk.Button(label=t("choose_folder"))
         self.browse_button.connect("clicked", self.on_browse_clicked)
-        folder_box.pack_start(self.browse_button, False, False, 0)
+        self.folder_box.pack_start(self.browse_button, False, False, 0)
         self.rescan_button = Gtk.Button.new_from_icon_name("view-refresh-symbolic", Gtk.IconSize.BUTTON)
         self.rescan_button.set_tooltip_text(t("rescan"))
         self.rescan_button.connect("clicked", lambda _button: self.rescan())
-        folder_box.pack_start(self.rescan_button, False, False, 0)
-        content.pack_start(folder_box, False, False, 0)
+        self.folder_box.pack_start(self.rescan_button, False, False, 0)
+        content.pack_start(self.folder_box, False, False, 0)
 
         self.list_box = Gtk.ListBox()
-        self.placeholder = Gtk.Label(margin=24, wrap=True, justify=Gtk.Justification.CENTER)
-        self.placeholder.set_text(t("choose_folder_first"))
-        self.placeholder.show()
-        self.list_box.set_placeholder(self.placeholder)
+        self.list_box.set_placeholder(self.build_placeholder())
         scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         scroller.add(self.list_box)
 
@@ -393,9 +392,10 @@ class MainWindow(Gtk.ApplicationWindow):
         self.select_all.get_style_context().add_class("select-all")
         self.select_all.get_child().set_margin_start(8)
         self.select_all_handler = self.select_all.connect("toggled", self.on_select_all_toggled)
+        self.select_all_separator = Gtk.Separator()
         games_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         games_box.pack_start(self.select_all, False, False, 0)
-        games_box.pack_start(Gtk.Separator(), False, False, 0)
+        games_box.pack_start(self.select_all_separator, False, False, 0)
         games_box.pack_start(scroller, True, True, 0)
         frame = Gtk.Frame()
         frame.add(games_box)
@@ -431,6 +431,45 @@ class MainWindow(Gtk.ApplicationWindow):
         bottom_bar.pack_end(self.install_button, False, False, 0)
         content.pack_start(bottom_bar, False, False, 0)
         return content
+
+    def build_placeholder(self) -> Gtk.Widget:
+        """What the list shows without games: how to start, that it is looking, or why it found none."""
+        box = Gtk.Box(
+            orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=32, valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER
+        )
+        self.placeholder_icon = Gtk.Image(pixel_size=64)
+        self.placeholder_icon.get_style_context().add_class("dim-label")
+        self.placeholder_spinner = Gtk.Spinner(width_request=32, height_request=32, active=True, no_show_all=True)
+        self.placeholder_title = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER, max_width_chars=50)
+        self.placeholder_text = Gtk.Label(wrap=True, justify=Gtk.Justification.CENTER, max_width_chars=50)
+        self.placeholder_text.get_style_context().add_class("dim-label")
+        self.placeholder_button = Gtk.Button(label=t("choose_folder"), halign=Gtk.Align.CENTER, margin_top=8)
+        self.placeholder_button.get_style_context().add_class("suggested-action")
+        self.placeholder_button.get_style_context().add_class("install-button")
+        self.placeholder_button.connect("clicked", self.on_browse_clicked)
+        for widget in (
+            self.placeholder_icon,
+            self.placeholder_spinner,
+            self.placeholder_title,
+            self.placeholder_text,
+            self.placeholder_button,
+        ):
+            box.pack_start(widget, False, False, 0)
+        box.show_all()
+        self.show_placeholder("folder-symbolic", t("welcome_title"), t("choose_folder_first"), can_choose=True)
+        return box
+
+    def show_placeholder(self, icon: str | None, title: str, text: str = "", can_choose: bool = False) -> None:
+        """Without an icon, a spinner shows that something is going on."""
+        if icon:
+            self.placeholder_icon.set_from_icon_name(icon, Gtk.IconSize.DIALOG)
+            self.placeholder_icon.set_pixel_size(64)
+        self.placeholder_icon.set_visible(bool(icon))
+        self.placeholder_spinner.set_visible(not icon)
+        self.placeholder_title.set_markup(f"<span size='large' weight='bold'>{GLib.markup_escape_text(title)}</span>")
+        self.placeholder_text.set_text(text)
+        self.placeholder_text.set_visible(bool(text))
+        self.placeholder_button.set_visible(can_choose)
 
     def build_settings_page(self) -> Gtk.Widget:
         self.settings_page = SettingsPage(
@@ -490,6 +529,8 @@ class MainWindow(Gtk.ApplicationWindow):
         else:
             style.add_class("suggested-action")
         self.browse_button.set_sensitive(not self.busy)
+        self.placeholder_button.set_sensitive(not self.busy)
+        self.folder_box.set_visible(self.folder is not None)
         self.rescan_button.set_sensitive(not self.busy and self.folder is not None)
         self.list_box.set_sensitive(not self.busy)
         self.settings_page.language_dropdown.set_sensitive(not self.busy)
@@ -507,6 +548,9 @@ class MainWindow(Gtk.ApplicationWindow):
             self.select_all.set_active(bool(selected) and all(selected))
             self.select_all.set_inconsistent(any(selected) and not all(selected))
         self.select_all.set_sensitive(bool(selected) and not self.busy)
+        # Useless without games
+        self.select_all.set_visible(bool(self.rows))
+        self.select_all_separator.set_visible(bool(self.rows))
 
     def on_select_all_toggled(self, _check: Gtk.CheckButton) -> None:
         # Leaves out games that are in Lutris already, as adding those changes their Proton version
@@ -552,12 +596,13 @@ class MainWindow(Gtk.ApplicationWindow):
 
     def scan(self, folder: Path) -> None:
         self.folder = folder
-        self.folder_entry.set_text(str(folder))
+        self.folder_label.set_text(str(folder))
+        self.folder_label.set_tooltip_text(str(folder))
         for row in self.rows:
             row.destroy()
         self.failed_rows = []
         self.hide_result()
-        self.placeholder.set_text(t("scanning"))
+        self.show_placeholder(None, t("scanning"))
         self.set_busy(True)
 
         def work() -> list[tuple[GameCandidate, Path | None]]:
@@ -570,7 +615,10 @@ class MainWindow(Gtk.ApplicationWindow):
         run_async(work, self.on_scan_done)
 
     def on_scan_done(self, found: list[tuple[GameCandidate, Path | None]] | None, error: Exception | None) -> None:
-        self.placeholder.set_text(t("scan_failed", error=error) if error else t("no_games_found"))
+        if error:
+            self.show_placeholder("dialog-error-symbolic", t("scan_failed"), str(error), can_choose=True)
+        else:
+            self.show_placeholder("edit-find-symbolic", t("no_games_found"), t("no_games_found_hint"), can_choose=True)
         executable_size_group = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
         for game, installed_executable in found or []:
             self.list_box.add(GameRow(game, installed_executable, self.update_sensitivity, executable_size_group))
