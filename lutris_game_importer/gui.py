@@ -6,6 +6,7 @@ import logging
 import os
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 # Use the desktop's own folder dialog, e.g. that of KDE
@@ -13,30 +14,22 @@ os.environ.setdefault("GTK_USE_PORTAL", "1")
 
 import gi  # noqa: E402
 
+gi.require_version("Gdk", "3.0")
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
 
 from . import APP_ID, APP_NAME, i18n  # noqa: E402
 from .i18n import t  # noqa: E402
 from .scanner import Executable, GameCandidate, find_games  # noqa: E402
+from .settings import Settings  # noqa: E402
+from .settings_page import SettingsPage  # noqa: E402
+from .widgets import Dropdown, choose_folder  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
-CONFIG_DIR = Path(GLib.get_user_config_dir(), APP_ID)
-LAST_FOLDER = "last-folder"
-LANGUAGE = "language"
-
-
-def read_setting(name: str) -> str:
-    try:
-        return (CONFIG_DIR / name).read_text(encoding="utf-8").strip()
-    except OSError:
-        return ""
-
-
-def write_setting(name: str, value: str) -> None:
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    (CONFIG_DIR / name).write_text(value, encoding="utf-8")
+# The pages of the window
+GAMES_PAGE = "games"
+SETTINGS_PAGE = "settings"
 
 
 def run_async(work: Callable, on_done: Callable) -> None:
@@ -72,14 +65,12 @@ class GameRow(Gtk.ListBoxRow):
         details.pack_start(title, False, False, 0)
 
         labels = [self._describe(executable) for executable in game.executables]
-        self.combo: Gtk.ComboBoxText | None = None
+        self.dropdown: Dropdown | None = None
         if len(labels) > 1 and not is_installed:
-            self.combo = Gtk.ComboBoxText(halign=Gtk.Align.START, tooltip_text=t("executable_tooltip"))
-            for label in labels:
-                self.combo.append_text(label)
-            self.combo.get_cells()[0].set_properties(ellipsize=Pango.EllipsizeMode.MIDDLE, width_chars=48)
-            self.combo.set_active(0)
-            details.pack_start(self.combo, False, False, 0)
+            self.dropdown = Dropdown({str(index): label for index, label in enumerate(labels)}, "0")
+            self.dropdown.set_halign(Gtk.Align.START)
+            self.dropdown.set_tooltip_text(t("executable_tooltip"))
+            details.pack_start(self.dropdown, False, False, 0)
         else:
             exe_label = Gtk.Label(label=labels[0], xalign=0, ellipsize=Pango.EllipsizeMode.MIDDLE)
             exe_label.get_style_context().add_class("dim-label")
@@ -97,25 +88,56 @@ class GameRow(Gtk.ListBoxRow):
 
     @property
     def executable(self) -> Executable:
-        return self.game.executables[self.combo.get_active() if self.combo else 0]
+        return self.game.executables[int(self.dropdown.active_id) if self.dropdown else 0]
 
 
 class MainWindow(Gtk.ApplicationWindow):
-    def __init__(self, application: Gtk.Application, backend) -> None:
-        super().__init__(application=application, title=APP_NAME, default_width=680, default_height=520)
+    def __init__(self, application: Gtk.Application, backend, settings: Settings) -> None:
+        super().__init__(application=application, title=APP_NAME, default_width=680, default_height=640)
         self.set_icon_name(APP_ID)
         self.backend = backend
+        self.settings = settings
         self.proton_version = None
         self.folder: Path | None = None
         self.busy = False
-        self.build()
 
-    def build(self) -> None:
+        self.header = Gtk.HeaderBar(show_close_button=True)
+        self.back_button = Gtk.Button.new_from_icon_name("go-previous-symbolic", Gtk.IconSize.BUTTON)
+        self.back_button.connect("clicked", lambda _button: self.show_page(GAMES_PAGE))
+        gear = Gtk.Image(icon_name="emblem-system-symbolic", pixel_size=20, margin_end=4)
+        self.settings_button = Gtk.Button(image=gear, always_show_image=True)
+        self.settings_button.connect("clicked", lambda _button: self.show_page(SETTINGS_PAGE))
+        # Shows one button at a time, but is as high as the highest, so that the header
+        # keeps its height when switching pages
+        self.header_buttons = Gtk.Stack(hhomogeneous=False, vhomogeneous=True)
+        self.header_buttons.add_named(self.settings_button, GAMES_PAGE)
+        self.header_buttons.add_named(self.back_button, SETTINGS_PAGE)
+        self.header.pack_start(self.header_buttons)
+        self.set_titlebar(self.header)
+        self.connect("key-press-event", self.on_key_pressed)
+
+        self.build(GAMES_PAGE)
+
+    def build(self, page: str) -> None:
         """Create the contents of the window, replacing those in another language."""
         if self.get_child():
             self.get_child().destroy()
+        self.stack = Gtk.Stack()
+        self.stack.add_named(self.build_games_page(), GAMES_PAGE)
+        self.stack.add_named(self.build_settings_page(), SETTINGS_PAGE)
+        self.add(self.stack)
+        self.back_button.set_tooltip_text(t("back"))
+        self.settings_button.set_label(t("settings"))
+        self.show_all()
+        self.show_page(page)
+        # Only now, so that the page doesn't slide in again when the language changes
+        self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
+
+        self.refresh_proton()
+        self.open_last_folder()
+
+    def build_games_page(self) -> Gtk.Widget:
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=16)
-        self.add(content)
 
         folder_box = Gtk.Box(spacing=8)
         folder_box.pack_start(Gtk.Label(label=t("source_folder")), False, False, 0)
@@ -141,44 +163,53 @@ class MainWindow(Gtk.ApplicationWindow):
         self.install_button.connect("clicked", self.on_install_clicked)
         content.pack_start(self.install_button, False, False, 0)
 
-        bottom_box = Gtk.Box(spacing=12)
         self.status = Gtk.Label(xalign=0, wrap=True)
-        bottom_box.pack_start(self.status, True, True, 0)
-        self.language_combo = Gtk.ComboBoxText(valign=Gtk.Align.CENTER)
-        for code, name in i18n.available_languages().items():
-            self.language_combo.append(code, name)
-        self.language_combo.set_active_id(i18n.current_language())
-        self.language_combo.connect("changed", self.on_language_changed)
-        bottom_box.pack_end(self.language_combo, False, False, 0)
-        content.pack_start(bottom_box, False, False, 0)
+        content.pack_start(self.status, False, False, 0)
+        return content
 
-        self.show_all()
-        self.refresh_proton()
-        self.open_last_folder()
+    def build_settings_page(self) -> Gtk.Widget:
+        self.settings_page = SettingsPage(
+            self.settings,
+            self.backend,
+            on_language_changed=self.on_language_changed,
+            on_proton_changed=self.refresh_proton,
+        )
+        return self.settings_page
 
-    def on_language_changed(self, combo: Gtk.ComboBoxText) -> None:
-        i18n.set_language(combo.get_active_id())
-        write_setting(LANGUAGE, i18n.current_language())
-        # Not right away, as this destroys the combo box that is still handling the click
-        GLib.idle_add(lambda: self.build() and False)
+    def show_page(self, page: str) -> None:
+        self.stack.set_visible_child_name(page)
+        self.header_buttons.set_visible_child_name(page)
+        self.header.set_title(t("settings") if page == SETTINGS_PAGE else APP_NAME)
+
+    def on_key_pressed(self, _window: Gtk.Window, event: Gdk.EventKey) -> bool:
+        if event.keyval == Gdk.KEY_Escape and self.stack.get_visible_child_name() == SETTINGS_PAGE:
+            self.show_page(GAMES_PAGE)
+            return True
+        return False
+
+    def on_language_changed(self) -> None:
+        i18n.set_language(self.settings.language)
+        # Not right away, as this destroys the dropdown that is still handling the click
+        GLib.idle_add(lambda: self.build(SETTINGS_PAGE) and False)
 
     @property
     def rows(self) -> list[GameRow]:
         return self.list_box.get_children()
 
     def refresh_proton(self) -> None:
-        self.proton_version = self.backend.find_latest_cachyos_proton()
+        self.proton_version = self.backend.find_proton(self.settings.proton)
         if self.proton_version:
-            self.status.set_text(t("runner", name=self.proton_version.name, build=self.proton_version.build))
+            self.status.set_text(t("runner", name=self.proton_version.label))
         else:
             self.status.set_text(t("proton_missing", command="sudo pacman -S proton-cachyos-slr"))
+        self.update_sensitivity()
 
     def update_sensitivity(self) -> None:
         has_selection = any(row.check.get_active() for row in self.rows)
         self.install_button.set_sensitive(bool(not self.busy and has_selection and self.proton_version))
         self.browse_button.set_sensitive(not self.busy)
         self.list_box.set_sensitive(not self.busy)
-        self.language_combo.set_sensitive(not self.busy)
+        self.settings_page.language_dropdown.set_sensitive(not self.busy)
 
     def set_busy(self, busy: bool) -> None:
         self.busy = busy
@@ -187,21 +218,16 @@ class MainWindow(Gtk.ApplicationWindow):
     # --- Choosing a folder ---
 
     def open_last_folder(self) -> None:
-        folder = read_setting(LAST_FOLDER)
+        folder = self.settings.last_folder
         if folder and Path(folder).is_dir():
             self.scan(Path(folder))
 
     def on_browse_clicked(self, _button: Gtk.Button) -> None:
-        dialog = Gtk.FileChooserNative.new(
-            t("choose_folder_title"), self, Gtk.FileChooserAction.SELECT_FOLDER, t("choose"), t("cancel")
-        )
-        start = self.folder or Path.home() / "Games"
-        dialog.set_current_folder(str(start if start.is_dir() else Path.home()))
-        if dialog.run() == Gtk.ResponseType.ACCEPT and dialog.get_filename():
-            folder = Path(dialog.get_filename())
-            write_setting(LAST_FOLDER, str(folder))
+        folder = choose_folder(self, t("choose_folder_title"), self.folder or Path.home() / "Games")
+        if folder:
+            self.settings.last_folder = str(folder)
+            self.settings.save()
             self.scan(folder)
-        dialog.destroy()
 
     def scan(self, folder: Path) -> None:
         self.folder = folder
@@ -233,11 +259,14 @@ class MainWindow(Gtk.ApplicationWindow):
             return
         self.set_busy(True)
         self.status.set_text(t("installing"))
-        self.install_next(rows, [], 0)
+        # Keep to the current settings, even if they are changed meanwhile
+        self.install_next(rows, self.proton_version, replace(self.settings), [], 0)
 
-    def install_next(self, rows: list[GameRow], installed: list, failures: int) -> None:
+    def install_next(
+        self, rows: list[GameRow], proton_version, settings: Settings, installed: list, failures: int
+    ) -> None:
         if not rows:
-            self.on_install_done(installed, failures)
+            self.on_install_done(settings, installed, failures)
             return
         row, *remaining = rows
         row.status.set_text(t("game_installing"))
@@ -251,26 +280,29 @@ class MainWindow(Gtk.ApplicationWindow):
                 row.status.set_text(t("game_installed"))
                 row.check.set_active(False)
                 installed.append(game)
-            self.install_next(remaining, installed, failures + bool(error))
+            self.install_next(remaining, proton_version, settings, installed, failures + bool(error))
 
-        run_async(lambda: self.backend.install_game(row.game, executable, self.proton_version), on_done)
+        run_async(lambda: self.backend.install_game(row.game, executable, proton_version, settings), on_done)
 
-    def on_install_done(self, installed: list, failures: int) -> None:
+    def on_install_done(self, settings: Settings, installed: list, failures: int) -> None:
         parts = [t("installed_count", count=len(installed))] if installed else []
+        if installed and settings.desktop_shortcuts:
+            parts.append(t("shortcuts_on_desktop"))
         if failures:
             parts.append(t("failed_count", count=failures))
         if installed and self.backend.is_lutris_running():
             parts.append(t("restart_lutris"))
         self.status.set_text(" ".join(parts))
         self.set_busy(False)
-        if installed:
+        if installed and settings.download_artwork:
             # Just decoration, so there's no need to wait for it or to report a failure
             run_async(lambda: self.backend.download_artwork(installed), lambda _result, _error: None)
 
 
 class App(Gtk.Application):
-    def __init__(self) -> None:
+    def __init__(self, settings: Settings) -> None:
         super().__init__(application_id="io.github.lutris_game_importer")
+        self.settings = settings
         self.window: MainWindow | None = None
 
     def do_activate(self) -> None:
@@ -284,7 +316,7 @@ class App(Gtk.Application):
                 details = t("lutris_unusable_details", command="sudo pacman -S lutris")
                 self.show_error(t("lutris_unusable"), f"{details}\n\n{ex}")
                 return
-            self.window = MainWindow(self, backend)
+            self.window = MainWindow(self, backend, self.settings)
         self.window.present()
 
     def show_error(self, title: str, text: str) -> None:
@@ -296,6 +328,7 @@ class App(Gtk.Application):
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO)
-    i18n.set_language(read_setting(LANGUAGE))
+    settings = Settings.load()
+    i18n.set_language(settings.language)
     GLib.set_prgname(APP_ID)  # lets the desktop match the window with its launcher
-    return App().run(None)
+    return App(settings).run(None)

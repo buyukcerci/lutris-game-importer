@@ -36,9 +36,7 @@ from PIL import Image  # noqa: E402
 
 from .i18n import t  # noqa: E402
 from .scanner import Executable, GameCandidate  # noqa: E402
-
-# Every game gets its own Wine prefix in here; this is where Windows save games end up.
-PREFIXES_DIR = Path.home() / "Games" / "Prefixes"
+from .settings import Settings  # noqa: E402
 
 
 class BackendError(Exception):
@@ -48,7 +46,16 @@ class BackendError(Exception):
 @dataclass
 class ProtonVersion:
     name: str  # as Lutris knows it
-    build: str  # e.g. 11.0-20261015
+    build: str  # e.g. 11.0-20261015, or empty if the name says it all
+    sort_key: tuple  # sorts newer versions of the same kind of Proton last
+
+    @property
+    def is_cachyos(self) -> bool:
+        return "cachyos" in self.name.lower()
+
+    @property
+    def label(self) -> str:
+        return f"{self.name} ({self.build})" if self.build else self.name
 
 
 def initialize() -> None:
@@ -60,25 +67,39 @@ def initialize() -> None:
         os.makedirs(directory, exist_ok=True)
 
 
-def find_latest_cachyos_proton() -> ProtonVersion | None:
-    """Return the newest Proton-CachyOS that Lutris can use, or None without any."""
+def list_proton_versions() -> list[ProtonVersion]:
+    """Return the Proton versions that Lutris can use, in its own order."""
     clear_wine_version_cache()
-    candidates = []
-    for name, path in proton.get_proton_versions().items():
-        if "cachyos" not in name.lower() or not proton.get_proton_wine_files_dir(name):
-            continue
-        try:
-            text = Path(path, "version").read_text(encoding="utf-8")
-        except OSError:
-            text = ""
-        # Builds are named after their date: "1792530497 cachyos-11.0-20261015-slr"
-        match = re.search(r"(\d+(?:\.\d+)*)-(\d{8})", text) or re.search(r"(\d+(?:\.\d+)*)-(\d{8})", name)
-        base, date = match.groups() if match else ("0", "0")
-        # The package from the repositories has a fixed name, so games using it follow its updates
-        is_package = name == "proton-cachyos-slr"
-        key = (int(date), [int(part) for part in base.split(".")], is_package)
-        candidates.append((key, ProtonVersion(name, f"{base}-{date}" if match else name)))
-    return max(candidates, key=lambda candidate: candidate[0])[1] if candidates else None
+    paths = proton.get_proton_versions()
+    return [
+        _read_proton_version(name, paths[name])
+        for name in proton.list_proton_versions()
+        if proton.get_proton_wine_files_dir(name)
+    ]
+
+
+def _read_proton_version(name: str, path: str) -> ProtonVersion:
+    try:
+        text = Path(path, "version").read_text(encoding="utf-8")
+    except OSError:
+        text = ""
+    # Many builds are named after their date: "1792530497 cachyos-11.0-20261015-slr"
+    match = re.search(r"(\d+(?:\.\d+)*)-(\d{8})", text) or re.search(r"(\d+(?:\.\d+)*)-(\d{8})", name)
+    base, date = match.groups() if match else ("0", "0")
+    # The package from the repositories has a fixed name, so games using it follow its updates
+    is_package = name == "proton-cachyos-slr"
+    sort_key = (int(date), [int(part) for part in base.split(".")], is_package)
+    return ProtonVersion(name, f"{base}-{date}" if match else "", sort_key)
+
+
+def find_proton(name: str) -> ProtonVersion | None:
+    """Return the Proton version with this name. If there is none, or the name is empty,
+    this is the latest Proton-CachyOS, or None without any."""
+    versions = list_proton_versions()
+    for version in versions:
+        if version.name == name:
+            return version
+    return max((v for v in versions if v.is_cachyos), key=lambda v: v.sort_key, default=None)
 
 
 def find_existing_game(candidate: GameCandidate) -> str | None:
@@ -97,9 +118,11 @@ def find_existing_game(candidate: GameCandidate) -> str | None:
     return None
 
 
-def install_game(candidate: GameCandidate, executable: Executable, proton_version: ProtonVersion) -> Game:
-    """Add a game to Lutris and put its icon on the desktop. If the game is there already,
-    only its Proton version is updated and a missing desktop icon restored."""
+def install_game(
+    candidate: GameCandidate, executable: Executable, proton_version: ProtonVersion, options: Settings
+) -> Game:
+    """Add a game to Lutris and create its shortcuts. If the game is there already, only
+    its Proton version is updated and missing shortcuts are restored."""
     existing_id = find_existing_game(candidate)
     if existing_id:
         game = Game(existing_id)
@@ -108,19 +131,21 @@ def install_game(candidate: GameCandidate, executable: Executable, proton_versio
         game.config.raw_runner_config["version"] = proton_version.name
         game.save()
     else:
-        game = _add_game(candidate, executable, proton_version)
+        game = _add_game(candidate, executable, proton_version, Path(options.prefixes_folder))
 
     _save_icon(game, candidate)
-    create_desktop_icon(game)
+    create_shortcuts(game, desktop=options.desktop_shortcuts, menu=options.menu_shortcuts)
     return game
 
 
-def _add_game(candidate: GameCandidate, executable: Executable, proton_version: ProtonVersion) -> Game:
+def _add_game(
+    candidate: GameCandidate, executable: Executable, proton_version: ProtonVersion, prefixes_folder: Path
+) -> Game:
     slug = _unique_slug(candidate.name)
-    PREFIXES_DIR.mkdir(parents=True, exist_ok=True)  # Lutris only creates the prefix itself
+    prefixes_folder.mkdir(parents=True, exist_ok=True)  # Lutris only creates the prefix itself
     config = LutrisConfig(runner_slug="wine", game_config_id=_unique_config_id(slug))
     config.raw_game_config["exe"] = str(executable.path)
-    config.raw_game_config["prefix"] = str(PREFIXES_DIR / slug)
+    config.raw_game_config["prefix"] = str(prefixes_folder / slug)
     if executable.args:
         config.raw_game_config["args"] = executable.args
     if executable.working_dir:
@@ -174,11 +199,18 @@ def _save_icon(game: Game, candidate: GameCandidate) -> None:
     game.runner.extract_icon(game.slug)
 
 
-def create_desktop_icon(game: Game) -> Path:
-    """Create the same desktop shortcut that Lutris would, but ready to be used in Plasma."""
-    xdgshortcuts.create_launcher(game.slug, game.id, game.name, desktop=True)
-    path = Path(xdgshortcuts.get_launcher_path(game.slug, game.id))
+def create_shortcuts(game: Game, desktop: bool, menu: bool) -> None:
+    """Create the same shortcuts that Lutris would, but ready to be used in Plasma."""
+    if not desktop and not menu:
+        return
+    xdgshortcuts.create_launcher(game.slug, game.id, game.name, desktop=desktop, menu=menu)
+    if desktop:
+        _improve_shortcut(game, Path(xdgshortcuts.get_launcher_path(game.slug, game.id)))
+    if menu:
+        _improve_shortcut(game, Path(xdgshortcuts.get_menu_launcher_path(game.slug, game.id)))
 
+
+def _improve_shortcut(game: Game, path: Path) -> None:
     # Lutris refers to the icon by name, which desktops may not find until their icon
     # cache is refreshed. Games without an icon would get a blank one.
     icon_path = get_icon_path(game.slug)
@@ -188,7 +220,6 @@ def create_desktop_icon(game: Game) -> Path:
     path.write_text(content.lstrip(), encoding="utf-8")
 
     path.chmod(0o755)  # Plasma asks for confirmation on every start otherwise
-    return path
 
 
 def download_artwork(games: list[Game]) -> None:
