@@ -1,7 +1,7 @@
 #!/bin/sh
 # Add the app to the application menu and the desktop. Run it again after moving this folder.
 # The app uses the system's Lutris if it is recent enough, and Lutris' Flatpak otherwise;
-# with both installed, --native or --flatpak picks one.
+# with both installed, --native or --flatpak picks one. --uninstall removes both shortcuts.
 set -eu
 
 app_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -14,8 +14,14 @@ case ${1:-} in
     "") mode=auto ;;
     --native) mode=native ;;
     --flatpak) mode=flatpak ;;
+    --uninstall)
+        # Games already added stay in Lutris, and the settings in ~/.config/lutris-game-importer
+        rm -f "$launcher" "$desktop_dir/lutris-game-importer.desktop"
+        echo "Removed the app's shortcuts. Delete this folder to remove the app itself."
+        exit 0
+        ;;
     *)
-        echo "Usage: $0 [--native | --flatpak]" >&2
+        echo "Usage: $0 [--native | --flatpak | --uninstall]" >&2
         exit 2
         ;;
 esac

@@ -22,7 +22,7 @@ class InstallScriptTest(unittest.TestCase):
             folder.mkdir()
         # Keeps out a Lutris that is really installed, both the system's and the Flatpak
         (self.modules / "lutris.py").write_text("raise ImportError\n", encoding="utf-8")
-        for tool in ("cat", "chmod", "cp", "dirname", "mkdir", "python3"):
+        for tool in ("cat", "chmod", "cp", "dirname", "mkdir", "python3", "rm"):
             path = next(f"{folder}/{tool}" for folder in ("/usr/bin", "/bin") if os.path.exists(f"{folder}/{tool}"))
             (self.bin / tool).symlink_to(path)
 
@@ -98,6 +98,16 @@ class InstallScriptTest(unittest.TestCase):
         result = self.run_script("--flatpak")
         self.assertEqual(result.returncode, 1)
         self.assertIn("flatpak install flathub net.lutris.Lutris", result.stderr)
+
+    def test_uninstall(self):
+        self.add_flatpak_lutris()
+        self.assertEqual(self.run_script().returncode, 0)
+        result = self.run_script("--uninstall")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.home / ".local/share/applications/lutris-game-importer.desktop").exists())
+        self.assertFalse((self.home / "Desktop/lutris-game-importer.desktop").exists())
+        # Nothing to remove is fine as well
+        self.assertEqual(self.run_script("--uninstall").returncode, 0)
 
     def test_unknown_option(self):
         self.assertEqual(self.run_script("--both").returncode, 2)
