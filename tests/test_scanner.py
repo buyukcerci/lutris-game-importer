@@ -1,12 +1,39 @@
 """Run with: python3 -m unittest"""
 
+import gzip
+import hashlib
 import json
 import shlex
+import struct
 import tempfile
+import textwrap
 import unittest
+import zlib
 from pathlib import Path
+from unittest import mock
 
-from lutris_game_importer.scanner import clean_name, find_games, windows_args_to_posix
+from lutris_game_importer import scanner
+from lutris_game_importer.scanner import clean_name, find_games, read_epic_manifest, windows_args_to_posix
+
+
+def fstring(text):
+    """A string as Unreal Engine stores it."""
+    if not text:
+        return struct.pack("<i", 0)
+    if text.isascii():
+        return struct.pack("<i", len(text) + 1) + text.encode("ascii") + b"\0"
+    return struct.pack("<i", -(len(text) + 1)) + text.encode("utf-16-le") + b"\0\0"
+
+
+def epic_manifest(launch_exe, launch_command="", compressed=True):
+    """A binary Epic manifest like the Epic Games Launcher keeps in a game's .egstore folder, with the
+    metadata and none of the lists of chunks and files that follow it."""
+    meta = struct.pack("<BIBI", 0, 18, 0, 0) + fstring("Fixture") + fstring("1.0.0-Windows")
+    meta += fstring(launch_exe) + fstring(launch_command) + struct.pack("<I", 0) + fstring("") * 3
+    body = struct.pack("<I", 4 + len(meta)) + meta + bytes(16)
+    stored = zlib.compress(body) if compressed else body
+    header = struct.pack("<4I", 0x44BEC00C, 41, len(body), len(stored)) + hashlib.sha1(body).digest()
+    return header + struct.pack("<BI", int(compressed), 18) + stored
 
 
 class ScannerTest(unittest.TestCase):
@@ -14,6 +41,13 @@ class ScannerTest(unittest.TestCase):
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
         self.root = Path(temp_dir.name).resolve()
+        # Legendary and Heroic list their games outside of the folder that is scanned.
+        config_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(config_dir.cleanup)
+        self.legendary_file = Path(config_dir.name) / "installed.json"
+        patcher = mock.patch.object(scanner, "legendary_installed_files", return_value=[self.legendary_file])
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def add(self, *paths, size=1000):
         for path in paths:
@@ -26,6 +60,14 @@ class ScannerTest(unittest.TestCase):
         path = self.root / folder / f"goggame-{game_id}.info"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(info), encoding=encoding)
+
+    def write(self, path, data):
+        file = self.root / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(data, bytes):
+            file.write_bytes(data)
+        else:
+            file.write_text(data, encoding="utf-8")
 
     def found(self, source=""):
         """Map the names of the games found to their preferred executable."""
@@ -62,6 +104,110 @@ class ScannerTest(unittest.TestCase):
         self.add("evil.exe", "Game/Game.exe")
         self.add_gog("Game", "4", "Game", [{"type": "FileTask", "isPrimary": True, "path": "..\\evil.exe"}])
         self.assertEqual(self.found(), {"Game": "Game/Game.exe"})
+
+    def test_epic_binary_manifest(self):
+        self.add("HogwartsLegacy/HogwartsLegacy.exe", size=300_000)  # only starts the real game
+        self.add("HogwartsLegacy/Phoenix/Binaries/Win64/HogwartsLegacy.exe", size=1000)
+        manifest_exe = "Phoenix/Binaries/Win64/HogwartsLegacy.exe"
+        self.write("HogwartsLegacy/.egstore/0A1B2C3D.manifest", epic_manifest(manifest_exe, "-SaveToUserDir"))
+        self.write("HogwartsLegacy/.egstore/0A1B2C3D.mancpn", '{"AppName": "fa4240e57a3c46b39f169041b7811293"}')
+        game = find_games(self.root)[0]
+        self.assertEqual((game.name, game.store), ("HogwartsLegacy", "epic"))
+        self.assertEqual(game.executables[0].path.relative_to(self.root / "HogwartsLegacy"), Path(manifest_exe))
+        self.assertEqual(game.executables[0].args, "-SaveToUserDir")
+        self.assertEqual(len(game.executables), 2)
+
+    def test_epic_utf16_uncompressed_manifest_and_dlc(self):
+        self.add("Game/Bin/Game.exe", "Game/Other.exe")
+        self.write("Game/.egstore/AAAA.manifest", epic_manifest("BIN\\game.exe", '-lang=Türkçe "-name=A B"', False))
+        self.write("Game/.egstore/BBBB.manifest", b"")  # a DLC's, which is smaller
+        executable = find_games(self.root)[0].executables[0]
+        self.assertEqual(executable.path, self.root / "Game/Bin/Game.exe")
+        self.assertEqual(shlex.split(executable.args), ["-lang=Türkçe", "-name=A B"])
+
+    def test_epic_json_manifest(self):
+        manifest = {"AppNameString": "Old", "LaunchExeString": "x/Start.exe", "LaunchCommand": ""}
+        self.write("Old Game/.egstore/C.manifest", json.dumps(manifest))
+        self.add("Old Game/x/Start.exe", "Old Game/OldGame.exe")
+        self.assertEqual(self.found(), {"Old Game": "Old Game/x/Start.exe"})
+
+    def test_epic_damaged_manifest(self):
+        self.write("Game/.egstore/D.manifest", b"\x0c\xc0\xbe\x44 not a manifest")
+        self.add("Game/a/b/c/Game.exe")  # too deep to be recognized by its layout
+        self.assertEqual(self.found(), {"Game": "Game/a/b/c/Game.exe"})
+
+    def test_epic_games_launcher_list(self):
+        games = "prefix/drive_c/Program Files/Epic Games"
+        self.add(f"{games}/Min/x64/Hades.exe", f"{games}/Min/Hades.exe", f"{games}/Other/Other.exe")
+        self.write(f"{games}/Min/.egstore/GUID1.mancpn", "{}")
+        self.write(f"{games}/Other/.egstore/GUID2.manifest", epic_manifest("Other.exe"))
+        items = "prefix/drive_c/ProgramData/Epic/EpicGamesLauncher/Data/Manifests"
+        item = {"AppName": "Min", "MainGameAppName": "Min", "InstallationGuid": "guid1", "DisplayName": "Hades®"}
+        self.write(f"{items}/GUID1.item", json.dumps(item | {"LaunchExecutable": "x64\\Hades.exe"}))
+        dlc = {"AppName": "Dlc", "MainGameAppName": "Min", "InstallationGuid": "GUID2", "DisplayName": "A DLC"}
+        self.write(f"{items}/GUID2.item", json.dumps(dlc))
+        found = {"Hades": f"{games}/Min/x64/Hades.exe", "Other": f"{games}/Other/Other.exe"}
+        self.assertEqual(self.found(games), found)
+
+    def test_legendary_and_heroic(self):
+        self.add("Heroic/Celeste/Bin/Celeste.exe", "Heroic/Celeste/Launcher.exe", "Heroic/Mac Game/Game.exe")
+        installed = {
+            "Salt": {"install_path": str(self.root / "Heroic/Celeste"), "title": "Celeste™", "is_dlc": False,
+                     "executable": "Bin/Celeste.exe", "launch_parameters": "-windowed", "platform": "Windows"},
+            "SaltDlc": {"install_path": str(self.root / "Heroic/Celeste"), "title": "Farewell", "is_dlc": True},
+            "Mac": {"install_path": str(self.root / "Heroic/Mac Game"), "title": "On a Mac", "platform": "Mac"},
+        }  # fmt: skip
+        self.legendary_file.write_text(json.dumps(installed), encoding="utf-8")
+        games = {game.name: game for game in find_games(self.root / "Heroic")}
+        self.assertEqual(set(games), {"Celeste", "Mac Game"})
+        self.assertEqual(games["Celeste"].executables[0].path, self.root / "Heroic/Celeste/Bin/Celeste.exe")
+        self.assertEqual(games["Celeste"].executables[0].args, "-windowed")
+
+    def test_damaged_legendary_list(self):
+        self.legendary_file.write_text("[1, 2", encoding="utf-8")
+        self.add("A/a.exe")
+        self.assertEqual(self.found(), {"A": "A/a.exe"})
+
+    def test_itch(self):
+        self.add("celeste-classic/bin/game.exe", "celeste-classic/config.exe", size=1000)
+        self.add("celeste-classic/game.exe", size=9000)  # a bigger one, where it would be guessed
+        receipt = {"game": {"id": 1, "title": "Celeste Classic"}, "upload": {}, "files": ["bin/game.exe"]}
+        self.write("celeste-classic/.itch/receipt.json.gz", gzip.compress(json.dumps(receipt).encode()))
+        itch_toml = """
+            [[actions]]
+            name = "Website"
+            path = "https://example.itch.io/celeste-classic"
+            [[actions]]
+            name = "Settings"
+            path = "config.exe"
+            [[actions]]
+            name = "play"
+            path = "bin\\\\game.exe"
+            args = ["--fullscreen", "a b"]
+            [[actions]]
+            name = "play"
+            path = "game.x86_64"
+            platform = "linux"
+        """
+        self.write("celeste-classic/.itch.toml", textwrap.dedent(itch_toml))
+        game = find_games(self.root)[0]
+        self.assertEqual((game.name, game.store), ("Celeste Classic", "itch"))
+        self.assertEqual([exe.path.name for exe in game.executables], ["game.exe", "config.exe", "game.exe"])
+        self.assertEqual(game.executables[0].path, self.root / "celeste-classic/bin/game.exe")
+        self.assertEqual(shlex.split(game.executables[0].args), ["--fullscreen", "a b"])
+
+    def test_itch_receipt_only(self):
+        self.add("some-game/SomeGame.exe")
+        receipt = {"game": {"title": "Some Game™: Deluxe"}}
+        self.write("some-game/.itch/receipt.json.gz", gzip.compress(json.dumps(receipt).encode()))
+        self.write("some-game/.itch.toml", "this isn't [toml")
+        self.assertEqual(self.found(), {"Some Game: Deluxe": "some-game/SomeGame.exe"})
+
+    def test_read_epic_manifest(self):
+        self.assertEqual(read_epic_manifest(epic_manifest("a.exe", "-x")), ("a.exe", "-x"))
+        self.assertEqual(read_epic_manifest(epic_manifest("", "", compressed=False)), ("", ""))
+        with self.assertRaises(ValueError):
+            read_epic_manifest(bytes(64))
 
     def test_unity(self):
         self.add("Hollow Knight/hollow_knight.exe", "Hollow Knight/hollow_knight_Data/x")
