@@ -15,10 +15,11 @@ os.environ.setdefault("GTK_USE_PORTAL", "1")
 import gi  # noqa: E402
 
 gi.require_version("Gdk", "3.0")
+gi.require_version("GdkPixbuf", "2.0")
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gdk, GLib, Gtk, Pango  # noqa: E402
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango  # noqa: E402
 
-from . import APP_ID, APP_NAME, i18n, presentation, system  # noqa: E402
+from . import APP_ID, APP_NAME, i18n, icons, presentation, system  # noqa: E402
 from .i18n import t  # noqa: E402
 from .scanner import Executable, GameCandidate, find_games  # noqa: E402
 from .settings import Settings  # noqa: E402
@@ -78,6 +79,8 @@ class GameRow(Gtk.ListBoxRow):
 
     # As wide as the choice of executables, so that those of all rows line up
     EXECUTABLE_WIDTH_CHARS = 36
+    ICON_SIZE = 32
+    FALLBACK_ICON = "application-x-executable"
 
     def __init__(
         self,
@@ -92,12 +95,15 @@ class GameRow(Gtk.ListBoxRow):
         super().__init__(activatable=False, selectable=False)
         self.get_style_context().add_class("game-row")
         self.game = game
+        self.installed_executable = installed_executable
         self.is_installed = is_installed = installed_executable is not None
 
         box = Gtk.Box(spacing=12, margin=10)
         self.check = Gtk.CheckButton(active=not is_installed, valign=Gtk.Align.CENTER)
         self.check.connect("toggled", lambda _check: on_toggled())
         box.pack_start(self.check, False, False, 0)
+        self.icon = Gtk.Image(icon_name=self.FALLBACK_ICON, pixel_size=self.ICON_SIZE, valign=Gtk.Align.CENTER)
+        box.pack_start(self.icon, False, False, 0)
 
         details = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         details.pack_start(self._build_title(), False, False, 0)
@@ -108,7 +114,10 @@ class GameRow(Gtk.ListBoxRow):
         self.dropdown: Dropdown | None = None
         if len(labels) > 1:
             self.dropdown = Dropdown(
-                {str(index): label for index, label in enumerate(labels)}, "0", width_chars=self.EXECUTABLE_WIDTH_CHARS
+                {str(index): label for index, label in enumerate(labels)},
+                "0",
+                on_selected=lambda _choice: self.load_icon(),
+                width_chars=self.EXECUTABLE_WIDTH_CHARS,
             )
             self.dropdown.set_halign(Gtk.Align.START)
             self.dropdown.set_tooltip_text(t("executable_tooltip"))
@@ -126,6 +135,42 @@ class GameRow(Gtk.ListBoxRow):
         self.status = Gtk.Label(label=status, wrap=True, max_width_chars=28)
         box.pack_end(self.status, False, False, 0)
         self.add(box)
+
+    def load_icon(self) -> None:
+        """Show the icon of the game, or of the executable chosen, once it has been read."""
+        game, path = self.game, self.executable_path
+
+        def on_done(data: bytes | None, _error: Exception | None) -> None:
+            if self.get_parent() and path == self.executable_path:  # not scanned or chosen again meanwhile
+                self.show_icon(data)
+
+        run_async(lambda: icons.game_icon(game, path), on_done)
+
+    def show_icon(self, data: bytes | None) -> None:
+        scale = self.get_scale_factor()
+        pixbuf = self._read_icon(data, scale) if data else None
+        if pixbuf and scale > 1:
+            try:
+                # Sharp on a HiDPI screen, if PyGObject can pass cairo's surfaces
+                self.icon.set_from_surface(Gdk.cairo_surface_create_from_pixbuf(pixbuf, scale, None))
+                return
+            except TypeError:
+                pixbuf = self._read_icon(data, 1)
+        if pixbuf:
+            self.icon.set_from_pixbuf(pixbuf)
+        else:
+            self.icon.set_from_icon_name(self.FALLBACK_ICON, Gtk.IconSize.DIALOG)
+            self.icon.set_pixel_size(self.ICON_SIZE)
+
+    def _read_icon(self, data: bytes, scale: int) -> GdkPixbuf.Pixbuf | None:
+        try:
+            loader = GdkPixbuf.PixbufLoader()
+            loader.set_size(self.ICON_SIZE * scale, self.ICON_SIZE * scale)
+            loader.write(data)
+            loader.close()
+            return loader.get_pixbuf()
+        except GLib.Error:
+            return None
 
     def _build_title(self) -> Gtk.Widget:
         """The game's name, which can be changed until the game is in Lutris."""
@@ -188,6 +233,11 @@ class GameRow(Gtk.ListBoxRow):
     @property
     def executable(self) -> Executable:
         return self.game.executables[int(self.dropdown.active_id) if self.dropdown else 0]
+
+    @property
+    def executable_path(self) -> Path:
+        """What the game runs, or would run once added."""
+        return self.installed_executable or self.executable.path
 
 
 class MainWindow(Gtk.ApplicationWindow):
@@ -440,6 +490,18 @@ class MainWindow(Gtk.ApplicationWindow):
             self.list_box.add(GameRow(game, installed_executable, self.update_sensitivity, executable_size_group))
         self.list_box.show_all()
         self.set_busy(False)
+        self.load_icons()
+
+    def load_icons(self) -> None:
+        """Show the games' icons once they have been read, one game after the other."""
+        wanted = [(row, row.game, row.executable_path) for row in self.rows]
+
+        def on_done(found: list[bytes | None] | None, _error: Exception | None) -> None:
+            for (row, _game, path), data in zip(wanted, found or []):
+                if row.get_parent() and path == row.executable_path:  # not scanned or chosen again meanwhile
+                    row.show_icon(data)
+
+        run_async(lambda: [icons.game_icon(game, path) for _row, game, path in wanted], on_done)
 
     # --- Installing ---
 
