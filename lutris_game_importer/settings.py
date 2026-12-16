@@ -46,10 +46,22 @@ class Settings:
                     setattr(settings, field.name, value)
         return settings
 
-    def save(self) -> None:
+    def save(self) -> bool:
+        """Write the settings, and return whether that worked. They are saved whenever one
+        changes, so a folder that can't be written to mustn't stop what the click was for:
+        the settings then last until the app is closed."""
         path = settings_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
         # Replace the file at once, so that it's never left half-written
         temp_path = path.with_suffix(".tmp")
-        temp_path.write_text(json.dumps(asdict(self), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        temp_path.replace(path)
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp_path.write_text(json.dumps(asdict(self), indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+            temp_path.replace(path)
+        except OSError as ex:
+            logger.warning("The settings can't be saved: %s", ex)
+            try:
+                temp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            return False
+        return True
