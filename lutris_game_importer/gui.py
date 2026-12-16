@@ -115,8 +115,10 @@ RESULT_STYLES = {
 }
 
 
-def run_async(work: Callable, on_done: Callable) -> None:
-    """Run work() in a thread, then on_done(result, error) in the GUI's thread."""
+def run_async(work: Callable, on_done: Callable, finish: bool = False) -> None:
+    """Run work() in a thread, then on_done(result, error) in the GUI's thread. With 'finish',
+    the app waits for the work when it quits, e.g. so that what it writes isn't cut short;
+    otherwise the work is dropped."""
 
     def target() -> None:
         result, error = None, None
@@ -127,7 +129,7 @@ def run_async(work: Callable, on_done: Callable) -> None:
             error = ex
         GLib.idle_add(lambda: on_done(result, error) and False)
 
-    threading.Thread(target=target, daemon=True).start()
+    threading.Thread(target=target, daemon=not finish).start()
 
 
 class GameRow(Gtk.ListBoxRow):
@@ -323,6 +325,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.busy = False
         self.installing = False
         self.stop_requested = False
+        self.close_requested = False
         self.failed_rows: list[GameRow] = []
 
         self.header = Gtk.HeaderBar(show_close_button=True)
@@ -339,6 +342,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.header.pack_start(self.header_buttons)
         self.set_titlebar(self.header)
         self.connect("key-press-event", self.on_key_pressed)
+        self.connect("delete-event", self.on_delete_event)
         # A folder, or a file in it, can be dropped on the window
         self.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.COPY)
         self.drag_dest_add_uri_targets()
@@ -493,6 +497,17 @@ class MainWindow(Gtk.ApplicationWindow):
             self.rescan()
             return True
         return False
+
+    def on_delete_event(self, _window: Gtk.Window, _event: Gdk.Event) -> bool:
+        """Closing while games are added stops after the current one, and closes then: quitting
+        at once could leave a game half-written to Lutris, e.g. its config without its entry."""
+        if not self.installing:
+            return False
+        self.stop_requested = True
+        self.close_requested = True
+        self.update_sensitivity()
+        self.status.set_text(t("closing_after_game"))
+        return True
 
     def on_language_changed(self) -> None:
         i18n.set_language(self.settings.language)
@@ -680,7 +695,9 @@ class MainWindow(Gtk.ApplicationWindow):
                 installed.append(game)
             self.install_next(remaining, proton_version, settings, installed)
 
-        run_async(lambda: self.backend.install_game(row.game, executable, proton_version, settings), on_done)
+        run_async(
+            lambda: self.backend.install_game(row.game, executable, proton_version, settings), on_done, finish=True
+        )
 
     def on_install_done(self, settings: Settings, installed: list, stopped: int) -> None:
         self.installing = False
@@ -693,8 +710,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self.refresh_proton()  # shows the Proton version again in place of "Adding to Lutris…"
         self.set_busy(False)
         if installed and settings.download_artwork:
-            # Just decoration, so there's no need to wait for it or to report a failure
-            run_async(lambda: self.backend.download_artwork(installed), lambda _result, _error: None)
+            # Just decoration, so there's no need to wait for it or to report a failure. Images that
+            # are being saved are finished, though, if the window is closed meanwhile.
+            run_async(lambda: self.backend.download_artwork(installed), lambda _result, _error: None, finish=True)
+        if self.close_requested:
+            self.close()
 
     # --- The result ---
 
