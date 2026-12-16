@@ -6,7 +6,7 @@ import logging
 import os
 import threading
 from collections.abc import Callable
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 # Use the desktop's own folder dialog, e.g. that of KDE
@@ -130,6 +130,20 @@ def run_async(work: Callable, on_done: Callable) -> None:
     threading.Thread(target=target, daemon=True).start()
 
 
+@dataclass
+class RowState:
+    """What a row shows, to show it again after the window is rebuilt in another language."""
+
+    game: GameCandidate
+    installed_executable: Path | None
+    selected: bool
+    executable_choice: str | None  # of the dropdown, if there is one
+    added: bool  # by this app since the folder was scanned
+    missing: str  # see GameRow.mark_installed
+    details: str
+    error: str  # why the game couldn't be added, if it couldn't
+
+
 class GameRow(Gtk.ListBoxRow):
     """A found game, with a choice of executables if there are several."""
 
@@ -153,6 +167,10 @@ class GameRow(Gtk.ListBoxRow):
         self.game = game
         self.installed_executable = installed_executable
         self.is_installed = is_installed = installed_executable is not None
+        self.added = False
+        self.missing = ""
+        self.details = ""
+        self.error = ""
 
         box = Gtk.Box(spacing=12, margin=10)
         self.check = Gtk.CheckButton(active=not is_installed, valign=Gtk.Align.CENTER)
@@ -297,6 +315,8 @@ class GameRow(Gtk.ListBoxRow):
     def mark_installed(self, missing: str = "", details: str = "") -> None:
         """'missing' is "icon" or "shortcuts" if the game was added without them, and 'details' says why."""
         self.is_installed = True
+        self.added = True
+        self.missing, self.details, self.error = missing, details, ""
         self.rename_button.hide()
         if missing == "shortcuts":
             self.set_status(SUCCESS, t("game_installed_no_shortcuts"), details=details)
@@ -307,6 +327,33 @@ class GameRow(Gtk.ListBoxRow):
         self.check.set_active(False)
         if self.dropdown:
             self.dropdown.set_sensitive(False)  # adding the game again doesn't change its executable
+
+    def mark_failed(self, error: str) -> None:
+        self.error = error
+        self.set_status(ERROR, t("game_failed", error=error), details=error)
+
+    def state(self) -> RowState:
+        return RowState(
+            self.game,
+            self.installed_executable,
+            self.check.get_active(),
+            self.dropdown.active_id if self.dropdown else None,
+            self.added,
+            self.missing,
+            self.details,
+            self.error,
+        )
+
+    def restore(self, state: RowState) -> None:
+        """Show what the row with this state showed. The game and the executable it runs in
+        Lutris are given to __init__."""
+        if self.dropdown and state.executable_choice is not None:
+            self.dropdown.select(state.executable_choice)
+        if state.added:
+            self.mark_installed(state.missing, state.details)
+        elif state.error:
+            self.mark_failed(state.error)
+        self.check.set_active(state.selected)
 
     @property
     def executable(self) -> Executable:
@@ -354,8 +401,11 @@ class MainWindow(Gtk.ApplicationWindow):
         self.build(GAMES_PAGE)
 
     def build(self, page: str) -> None:
-        """Create the contents of the window, replacing those in another language."""
+        """Create the contents of the window, replacing those in another language. The games
+        found stay as they are, e.g. with the names they were given."""
+        states = []
         if self.get_child():
+            states = [(row.state(), row in self.failed_rows) for row in self.rows]
             self.get_child().destroy()
         self.stack = Gtk.Stack()
         self.stack.add_named(self.build_games_page(), GAMES_PAGE)
@@ -369,7 +419,26 @@ class MainWindow(Gtk.ApplicationWindow):
         self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
 
         self.refresh_proton()
-        self.open_last_folder()
+        if states:
+            self.show_rows(states)
+        else:
+            self.open_last_folder()
+
+    def show_rows(self, states: list[tuple[RowState, bool]]) -> None:
+        """Show the games found again, after the window was rebuilt."""
+        self.folder_label.set_text(str(self.folder))
+        self.folder_label.set_tooltip_text(str(self.folder))
+        self.failed_rows = []
+        executable_size_group = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.VERTICAL)
+        for state, failed in states:
+            row = GameRow(state.game, state.installed_executable, self.update_sensitivity, executable_size_group)
+            self.list_box.add(row)
+            row.restore(state)
+            if failed:
+                self.failed_rows.append(row)  # for Try Again, should it be shown later
+        self.list_box.show_all()
+        self.update_sensitivity()
+        self.load_icons()
 
     def build_games_page(self) -> Gtk.Widget:
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=16)
@@ -682,7 +751,7 @@ class MainWindow(Gtk.ApplicationWindow):
 
         def on_done(result, error: Exception | None) -> None:
             if error:
-                row.set_status(ERROR, t("game_failed", error=error), details=str(error))
+                row.mark_failed(str(error))
                 self.failed_rows.append(row)
             else:
                 row.mark_installed(result.missing, result.details)
