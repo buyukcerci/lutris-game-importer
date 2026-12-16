@@ -1,17 +1,22 @@
 name: Tests
 
+# Every push, so that branches are tested before they are merged
 on:
   push:
-    branches: [main]
   pull_request:
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # Lutris' Flatpak and older distributions may run the app with an older Python
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: "3.13"
+          python-version: ${{ matrix.python-version }}
       - name: Run the tests
         run: python3 -m unittest -v
