@@ -75,12 +75,15 @@ def game_name(text: str, current: str) -> str:
 
 
 def install_summary(
-    added: int, failed: int, desktop_shortcuts: bool, lutris_running: bool, stopped: int = 0
+    added: int, failed: int, desktop_shortcuts: bool, lutris_running: bool, stopped: int = 0, incomplete: int = 0
 ) -> Summary:
-    """'stopped' counts the games that weren't added because the user stopped."""
+    """'stopped' counts the games that weren't added because the user stopped, and 'incomplete'
+    those of the games added whose icon or shortcuts couldn't be created."""
     parts = [t("installed_count", count=added)] if added else []
-    if added and desktop_shortcuts:
+    if added > incomplete and desktop_shortcuts:
         parts.append(t("shortcuts_on_desktop"))
+    if incomplete:
+        parts.append(t("incomplete_count", count=incomplete))
     if failed:
         parts.append(t("failed_count", count=failed))
     if stopped:
@@ -89,7 +92,7 @@ def install_summary(
         parts.append(t("restart_lutris"))
     if failed and not added:
         kind = ERROR
-    elif failed or stopped:
+    elif failed or stopped or incomplete:
         kind = WARNING
     else:
         kind = INFO

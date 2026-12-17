@@ -4,6 +4,7 @@ inside the Flatpak (see install.sh), so these are the Flatpak's modules and fold
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import shutil
@@ -22,24 +23,34 @@ sys.path.insert(0, os.path.normpath(os.path.join(_lutris_bin, "../lib/lutris")))
 
 from gi.repository import Gio, GLib  # noqa: E402
 import lutris  # noqa: E402
-from lutris import settings  # noqa: E402
-from lutris.config import LutrisConfig, make_game_config_id  # noqa: E402
-from lutris.database import games as games_db  # noqa: E402
-from lutris.database.schema import syncdb  # noqa: E402
-from lutris.game import Game  # noqa: E402
-from lutris.services.lutris import sync_media  # noqa: E402
-from lutris.startup import init_dirs  # noqa: E402
-from lutris.util import xdgshortcuts  # noqa: E402
-from lutris.util.resources import get_icon_path  # noqa: E402
-from lutris.util.strings import slugify  # noqa: E402
-from lutris.util.wine import proton  # noqa: E402
-from lutris.util.wine.wine import clear_wine_version_cache  # noqa: E402
+
+# An old Lutris lacks some of these, e.g. Lutris 0.5.10 of Ubuntu 22.04 has no proton
+# module. initialize() then says that it is too old, which the window explains.
+try:
+    from lutris import settings  # noqa: E402
+    from lutris.config import LutrisConfig, make_game_config_id  # noqa: E402
+    from lutris.database import games as games_db  # noqa: E402
+    from lutris.database.schema import syncdb  # noqa: E402
+    from lutris.game import Game  # noqa: E402
+    from lutris.services.lutris import sync_media  # noqa: E402
+    from lutris.startup import init_dirs  # noqa: E402
+    from lutris.util import xdgshortcuts  # noqa: E402
+    from lutris.util.resources import get_icon_path  # noqa: E402
+    from lutris.util.strings import slugify  # noqa: E402
+    from lutris.util.wine import proton  # noqa: E402
+    from lutris.util.wine.wine import clear_wine_version_cache  # noqa: E402
+except ImportError as _ex:
+    _lutris_import_error: ImportError | None = _ex
+else:
+    _lutris_import_error = None
 from PIL import Image  # noqa: E402
 
 from . import system  # noqa: E402
 from .i18n import t  # noqa: E402
 from .scanner import Executable, GameCandidate  # noqa: E402
 from .settings import Settings  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 
 class BackendError(Exception):
@@ -73,10 +84,28 @@ class ExistingGame:
     executable: Path
 
 
+# What can be missing from a game that was added
+ICON = "icon"
+SHORTCUTS = "shortcuts"
+
+
+@dataclass
+class Installed:
+    """A game that is in Lutris now. 'missing' is ICON or SHORTCUTS if that couldn't be
+    created, and 'details' says why."""
+
+    game: Game
+    missing: str = ""
+    details: str = ""
+
+
 def initialize() -> None:
     """Create Lutris' folders and database if Lutris has never been started."""
-    if not system.is_supported_lutris(lutris.__version__):
-        raise LutrisTooOld(t("lutris_too_old", version=lutris.__version__))
+    version = getattr(lutris, "__version__", "0")
+    if not system.is_supported_lutris(version):
+        raise LutrisTooOld(t("lutris_too_old", version=version))
+    if _lutris_import_error:
+        raise _lutris_import_error
     if not os.path.exists(settings.DB_PATH):
         init_dirs()
         syncdb()
@@ -119,9 +148,10 @@ def find_proton(name: str) -> ProtonVersion | None:
     return max((v for v in versions if v.is_cachyos), key=lambda v: v.sort_key, default=None)
 
 
-def find_existing_game(candidate: GameCandidate) -> ExistingGame | None:
-    """Return the installed game in Lutris that runs from the candidate's folder."""
-    directory = candidate.directory.resolve()
+def installed_executables() -> list[tuple[str, Path]]:
+    """Return the ID and the real path of the executable of each installed game in Lutris.
+    This reads the config file of every game, so a scan does it once for all games found."""
+    executables = []
     for db_game in games_db.get_games(filters={"installed": 1}):
         if not db_game.get("configpath"):
             continue
@@ -130,17 +160,31 @@ def find_existing_game(candidate: GameCandidate) -> ExistingGame | None:
         if not exe:
             continue
         exe_path = Path(db_game.get("directory") or "", exe).expanduser()
-        if exe_path.is_absolute() and exe_path.resolve().is_relative_to(directory):
-            executable = candidate.directory / exe_path.resolve().relative_to(directory)
-            return ExistingGame(db_game["id"], executable)
+        if exe_path.is_absolute():
+            executables.append((db_game["id"], exe_path.resolve()))
+    return executables
+
+
+def find_existing_game(
+    candidate: GameCandidate, executables: list[tuple[str, Path]] | None = None
+) -> ExistingGame | None:
+    """Return the installed game in Lutris that runs from the candidate's folder. 'executables'
+    is what installed_executables() returns, which is read again if it isn't given."""
+    directory = candidate.directory.resolve()
+    if executables is None:
+        executables = installed_executables()
+    for game_id, exe_path in executables:
+        if exe_path.is_relative_to(directory):
+            return ExistingGame(game_id, candidate.directory / exe_path.relative_to(directory))
     return None
 
 
 def install_game(
     candidate: GameCandidate, executable: Executable, proton_version: ProtonVersion, options: Settings
-) -> Game:
+) -> Installed:
     """Add a game to Lutris and create its shortcuts. If the game is there already, only
-    its Proton version is updated and missing shortcuts are restored."""
+    its Proton version is updated and missing shortcuts are restored. Once the game is
+    saved, a missing icon or shortcut is only a warning: the game is in Lutris."""
     existing_game = find_existing_game(candidate)
     if existing_game:
         game = Game(existing_game.id)
@@ -151,9 +195,19 @@ def install_game(
     else:
         game = _add_game(candidate, executable, proton_version, Path(options.prefixes_folder))
 
-    _save_icon(game, candidate)
-    create_shortcuts(game, desktop=options.desktop_shortcuts, menu=options.menu_shortcuts)
-    return game
+    installed = Installed(game)
+    try:
+        _save_icon(game, candidate)
+    except Exception as ex:  # pylint: disable=broad-except
+        logger.warning("The icon of %s couldn't be saved", game.name, exc_info=True)
+        installed = Installed(game, ICON, str(ex))
+    try:
+        create_shortcuts(game, desktop=options.desktop_shortcuts, menu=options.menu_shortcuts)
+    except Exception as ex:  # pylint: disable=broad-except
+        logger.warning("The shortcuts of %s couldn't be created", game.name, exc_info=True)
+        details = "\n".join(filter(None, (installed.details, str(ex))))
+        installed = Installed(game, SHORTCUTS, details)
+    return installed
 
 
 def _add_game(

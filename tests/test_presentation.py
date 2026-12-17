@@ -94,6 +94,16 @@ class InstallSummaryTest(unittest.TestCase):
         self.assertIn("restart it", summary.text)
         self.assertNotIn("desktop", summary.text)
 
+    def test_some_without_shortcuts(self):
+        summary = presentation.install_summary(3, 0, desktop_shortcuts=True, lutris_running=False, incomplete=1)
+        self.assertEqual(summary.kind, WARNING)
+        self.assertEqual(
+            summary.text,
+            "Games added to Lutris: 3. Their icons are on the desktop. Games added without their icon or shortcuts: 1.",
+        )
+        summary = presentation.install_summary(1, 0, desktop_shortcuts=True, lutris_running=False, incomplete=1)
+        self.assertNotIn("on the desktop", summary.text)
+
     def test_stopped(self):
         summary = presentation.install_summary(1, 0, desktop_shortcuts=False, lutris_running=False, stopped=4)
         self.assertEqual(summary.kind, WARNING)

@@ -296,10 +296,16 @@ class GameRow(Gtk.ListBoxRow):
             return True  # or the window would handle it as well
         return False
 
-    def mark_installed(self) -> None:
+    def mark_installed(self, missing: str = "", details: str = "") -> None:
+        """'missing' is "icon" or "shortcuts" if the game was added without them, and 'details' says why."""
         self.is_installed = True
         self.rename_button.hide()
-        self.set_status(SUCCESS, t("game_installed"))
+        if missing == "shortcuts":
+            self.set_status(SUCCESS, t("game_installed_no_shortcuts"), details=details)
+        elif missing:
+            self.set_status(SUCCESS, t("game_installed_no_icon"), details=details)
+        else:
+            self.set_status(SUCCESS, t("game_installed"))
         self.check.set_active(False)
         if self.dropdown:
             self.dropdown.set_sensitive(False)  # adding the game again doesn't change its executable
@@ -327,6 +333,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.stop_requested = False
         self.close_requested = False
         self.failed_rows: list[GameRow] = []
+        self.incomplete_rows: list[GameRow] = []  # added without their icon or shortcuts
 
         self.header = Gtk.HeaderBar(show_close_button=True)
         self.back_button = Gtk.Button.new_from_icon_name("go-previous-symbolic", Gtk.IconSize.BUTTON)
@@ -622,8 +629,9 @@ class MainWindow(Gtk.ApplicationWindow):
 
         def work() -> list[tuple[GameCandidate, Path | None]]:
             found = []
+            lutris_executables = self.backend.installed_executables()
             for game in find_games(folder):
-                existing_game = self.backend.find_existing_game(game)
+                existing_game = self.backend.find_existing_game(game, lutris_executables)
                 found.append((game, existing_game.executable if existing_game else None))
             return found
 
@@ -672,6 +680,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.installing = True
         self.stop_requested = False
         self.failed_rows = []
+        self.incomplete_rows = []
         self.set_busy(True)
         self.status.set_text(t("installing"))
         # Keep to the current settings, even if they are changed meanwhile
@@ -686,13 +695,15 @@ class MainWindow(Gtk.ApplicationWindow):
         # Widgets may only be used in this thread, so get the choice first
         executable = row.executable
 
-        def on_done(game, error: Exception | None) -> None:
+        def on_done(result, error: Exception | None) -> None:
             if error:
                 row.set_status(ERROR, t("game_failed", error=error), details=str(error))
                 self.failed_rows.append(row)
             else:
-                row.mark_installed()
-                installed.append(game)
+                row.mark_installed(result.missing, result.details)
+                installed.append(result.game)
+                if result.missing:
+                    self.incomplete_rows.append(row)
             self.install_next(remaining, proton_version, settings, installed)
 
         run_async(
@@ -704,7 +715,12 @@ class MainWindow(Gtk.ApplicationWindow):
         self.stop_requested = False
         lutris_running = bool(installed) and self.backend.is_lutris_running()
         summary = presentation.install_summary(
-            len(installed), len(self.failed_rows), settings.desktop_shortcuts, lutris_running, stopped
+            len(installed),
+            len(self.failed_rows),
+            settings.desktop_shortcuts,
+            lutris_running,
+            stopped,
+            len(self.incomplete_rows),
         )
         self.show_result(summary, can_open_lutris=bool(installed) and not lutris_running)
         self.refresh_proton()  # shows the Proton version again in place of "Adding to Lutris…"
