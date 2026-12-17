@@ -59,6 +59,7 @@
   "rescan": "Oyunları yeniden ara (F5)",
   "stop": "Durdur",
   "stopping": "Bu oyundan sonra duruluyor…",
+  "closing_after_game": "Bu oyun eklenince pencere kapanacak…",
   "retry": "Yeniden Dene",
   "stopped_count": "Durdurduğun için eklenmeyen oyun: {count}."
 }

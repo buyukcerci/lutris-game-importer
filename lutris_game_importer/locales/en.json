@@ -59,6 +59,7 @@
   "rescan": "Look for games again (F5)",
   "stop": "Stop",
   "stopping": "Stopping after this game…",
+  "closing_after_game": "The window closes once this game is added…",
   "retry": "Try Again",
   "stopped_count": "Games not added because you stopped: {count}."
 }
