@@ -229,6 +229,15 @@ class ScannerTest(unittest.TestCase):
         self.add("Deep Game/DG/Binaries/Win64/DG-Win64-Shipping.exe", size=90_000)
         self.assertEqual(self.found(), {"Deep Game": "Deep Game/DG/Binaries/Win64/DG-Win64-Shipping.exe"})
 
+    def test_links_in_loops(self):
+        """Links that lead back up, or to themselves, must not stop the scan."""
+        self.add("A/a.exe", "B/b.exe", "Game/x64/game.exe", "Broken/x64/broken.exe")
+        (self.root / "Game/bin").mkdir()
+        (self.root / "Game/bin/game").symlink_to("..")
+        (self.root / "Broken/x64/loop").symlink_to("loop")
+        found = {"A": "A/a.exe", "B": "B/b.exe", "Game": "Game/x64/game.exe", "Broken": "Broken/x64/broken.exe"}
+        self.assertEqual(self.found(), found)
+
     def test_nested_binary_prefers_64_bit(self):
         self.add("Some Game/bin/x86/SomeGame.exe", "Some Game/bin/x64/SomeGame.exe")
         self.assertEqual(self.found(), {"Some Game": "Some Game/bin/x64/SomeGame.exe"})

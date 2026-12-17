@@ -452,7 +452,8 @@ def _has_game_layout(directory: Path) -> bool:
         return True
     for child in _subdirs(directory):
         child_name = child.name.lower()
-        if child_name in LAYOUT_DIRS and _has_game_layout(child):
+        # A linked folder may lead back up, e.g. bin/game -> .., and round in circles
+        if child_name in LAYOUT_DIRS and not child.is_symlink() and _has_game_layout(child):
             return True
         if child_name not in JUNK_DIRS:
             binaries = resolve_windows_path(child, "Binaries")
@@ -534,12 +535,27 @@ def _entries(directory: Path) -> list[os.DirEntry[str]]:
 
 
 def _subdirs(directory: Path) -> list[Path]:
-    return [Path(entry.path) for entry in _entries(directory) if not entry.name.startswith(".") and entry.is_dir()]
+    return [Path(entry.path) for entry in _entries(directory) if not entry.name.startswith(".") and _is_dir(entry)]
 
 
 def _game_exes(directory: Path) -> list[Path]:
-    paths = [Path(entry.path) for entry in _entries(directory) if entry.is_file()]
+    paths = [Path(entry.path) for entry in _entries(directory) if _is_file(entry)]
     return [path for path in paths if path.suffix.lower() == ".exe" and not JUNK_EXE.search(path.stem)]
+
+
+# A link that can't be followed, e.g. one in a loop of links, is left out rather than stopping the scan
+def _is_dir(entry: os.DirEntry[str]) -> bool:
+    try:
+        return entry.is_dir()
+    except OSError:
+        return False
+
+
+def _is_file(entry: os.DirEntry[str]) -> bool:
+    try:
+        return entry.is_file()
+    except OSError:
+        return False
 
 
 def _walk_exes(directory: Path, depth: int) -> Iterator[Path]:
