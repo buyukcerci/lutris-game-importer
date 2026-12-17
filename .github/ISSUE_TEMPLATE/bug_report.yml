@@ -1,0 +1,47 @@
+name: Bug report
+description: A game wasn't found, wasn't added, or doesn't start after being added
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: game
+    attributes:
+      label: Game and store
+      placeholder: e.g. Hades, Epic Games installed through Heroic
+  - type: input
+    id: distro
+    attributes:
+      label: Distribution
+      placeholder: e.g. CachyOS, Fedora 44, Ubuntu 26.04
+    validations:
+      required: true
+  - type: dropdown
+    id: lutris
+    attributes:
+      label: Lutris
+      options:
+        - The Flatpak
+        - My distribution's package
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Lutris and Proton versions
+      description: "`lutris --version` prints Lutris' version (`flatpak run net.lutris.Lutris --version` for the Flatpak). The Proton version is at the bottom of the app's window."
+      placeholder: e.g. Lutris 0.5.23, proton-cachyos-slr
+  - type: textarea
+    id: log
+    attributes:
+      label: Output
+      description: |
+        Start the app from a terminal and copy what it prints. In the app's folder:
+        `python3 main.py` with your distribution's Lutris, or
+        `flatpak run --command=python3 --filesystem="$PWD:ro" net.lutris.Lutris main.py` with the Flatpak.
+      render: text
