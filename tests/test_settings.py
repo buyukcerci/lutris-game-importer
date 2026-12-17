@@ -24,9 +24,23 @@ class SettingsTest(unittest.TestCase):
 
     def test_round_trip(self):
         settings = Settings(language="tr", last_folder="/oyunlar/ışık", menu_shortcuts=True)
-        settings.save()
+        self.assertTrue(settings.save())
         self.assertEqual(Settings.load(), settings)
         self.assertEqual([path.name for path in Path(settings_path().parent).iterdir()], ["settings.json"])
+
+    def test_folder_not_writable(self):
+        """A file where the settings' folder should be stands in for e.g. a read-only ~/.config."""
+        settings_path().parent.parent.mkdir(parents=True, exist_ok=True)
+        settings_path().parent.write_text("", encoding="utf-8")
+        with self.assertLogs("lutris_game_importer.settings", level="WARNING"):
+            self.assertFalse(Settings(language="tr").save())
+
+    def test_file_not_writable(self):
+        settings_path().parent.mkdir(parents=True)
+        with patch("pathlib.Path.write_text", side_effect=PermissionError("read-only")):
+            with self.assertLogs("lutris_game_importer.settings", level="WARNING"):
+                self.assertFalse(Settings(language="tr").save())
+        self.assertEqual(list(settings_path().parent.iterdir()), [])
 
     def test_damaged_file(self):
         for text in ("", "{", "[]", "null"):
