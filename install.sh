@@ -49,13 +49,45 @@ if [ "$mode" = auto ]; then
     fi
 fi
 
+# Quote an argument for the Exec key of a .desktop file. Inside the quotes " ` $ and \ get a
+# backslash, and as Exec is a string, each backslash gets another; a % is doubled, as
+# it would start a field code otherwise. Plain sh, without sed, which may not be there.
+exec_arg() {
+    _rest=$1 _quoted=
+    while [ -n "$_rest" ]; do
+        _tail=${_rest#?}
+        _char=${_rest%"$_tail"}
+        _rest=$_tail
+        case $_char in
+            \\) _char='\\\\' ;;
+            '"' | '`' | '$') _char="\\\\$_char" ;;
+            %) _char=%% ;;
+        esac
+        _quoted=$_quoted$_char
+    done
+    printf '"%s"' "$_quoted"
+}
+
+# The same for a key of the kind string, where only the backslash is special
+desktop_string() {
+    _rest=$1 _escaped=
+    while [ -n "$_rest" ]; do
+        _tail=${_rest#?}
+        _char=${_rest%"$_tail"}
+        _rest=$_tail
+        [ "$_char" = '\' ] && _char='\\'
+        _escaped=$_escaped$_char
+    done
+    printf '%s' "$_escaped"
+}
+
 if [ "$mode" = flatpak ] && $flatpak_ok; then
     # The app runs inside Lutris' Flatpak, with its Python and Lutris modules. The
     # Flatpak sees the home folder already; this lets it read the app from anywhere.
-    exec_line="flatpak run --command=python3 \"--filesystem=$app_dir:ro\" $flatpak_id \"$app_dir/main.py\""
+    exec_line="flatpak run --command=python3 $(exec_arg "--filesystem=$app_dir:ro") $flatpak_id $(exec_arg "$app_dir/main.py")"
     lutris_kind="Lutris' Flatpak"
 elif [ "$mode" = native ] && $native_ok; then
-    exec_line="/usr/bin/python3 \"$app_dir/main.py\""
+    exec_line="/usr/bin/python3 $(exec_arg "$app_dir/main.py")"
     lutris_kind="the system's Lutris"
 elif [ "$mode" = flatpak ]; then
     echo "Lutris' Flatpak was not found. Install it first: flatpak install flathub $flatpak_id" >&2
@@ -87,7 +119,7 @@ Name=Lutris Game Importer
 Comment=Add installed games to Lutris
 Comment[tr]=Kurulu oyunları Lutris'e ekler
 Exec=$exec_line
-Icon=$app_dir/assets/lutris-game-importer.svg
+Icon=$(desktop_string "$app_dir/assets/lutris-game-importer.svg")
 Terminal=false
 Categories=Game;
 StartupWMClass=lutris-game-importer
