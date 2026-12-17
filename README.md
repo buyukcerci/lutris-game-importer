@@ -1,91 +1,126 @@
+<img src="assets/lutris-game-importer.svg" width="80" align="right" alt="">
+
 # Lutris Game Importer
 
-Import installed Windows games (GOG, Epic, itch.io, DRM-free) from a folder into Lutris in one click, with
-Proton set up and desktop shortcuts created.
+[![Tests](https://github.com/buyukcerci/lutris-game-importer/actions/workflows/tests.yml/badge.svg)](https://github.com/buyukcerci/lutris-game-importer/actions/workflows/tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+You have a drive full of Windows games you already installed: GOG offline installers, Epic games from
+Heroic, itch.io downloads, old DRM-free folders. Lutris can run all of them, but adding them means going
+through "Add locally installed game" once per game and picking the `.exe`, prefix and runner by hand.
+
+This app does that for a whole folder at once. Point it at the folder, untick anything you don't want,
+click Install. Each game ends up in Lutris with its own Wine prefix, Proton, an icon and a desktop shortcut.
+
+<!-- TODO: screenshot of the main window with a few games found, saved as assets/screenshot.png -->
+
+## What it handles
+
+- **GOG:** reads `goggame-*.info`, so the game starts the way GOG Galaxy would start it, arguments
+  included (DOSBox and ScummVM games need them).
+- **Epic:** reads what Legendary or Heroic recorded, the `.egstore` folder the Epic Games Launcher leaves
+  in each game, and the launcher's own list when the game sits in the launcher's Wine prefix.
+- **itch.io:** reads the itch app's receipt and the developer's `.itch.toml`.
+- **Everything else:** guesses the `.exe` from its name, folder and size. Installers, redistributables
+  and crash reporters are skipped, and launchers or config tools go below the game. If a game has several
+  `.exe` files, you can pick another one.
+- Games that are already in Lutris are marked and unticked, so they aren't added twice.
+
+Games are added through Lutris' own code, so they look exactly like games you added by hand.
+
+## Requirements
+
+- **Lutris 0.5.23 or newer**, either your distribution's package or the Flatpak:
+
+  | Distribution | Command |
+  | --- | --- |
+  | Arch, CachyOS, Manjaro | `sudo pacman -S --needed lutris umu-launcher` |
+  | Fedora 44 or newer | `sudo dnf install lutris` |
+  | openSUSE Tumbleweed | `sudo zypper install lutris` |
+  | Debian, Ubuntu, Mint and others | `flatpak install flathub net.lutris.Lutris` |
+
+  Debian and Ubuntu ship an older Lutris, hence the Flatpak. Lutris runs Proton through
+  [umu-launcher](https://github.com/Open-Wine-Components/umu-launcher); the Flatpak already includes it.
+- **A Proton build Lutris can use.** By default the app picks the newest Proton-CachyOS
+  (`proton-cachyos-slr` on CachyOS). GE-Proton, which Lutris can download, or a Proton from Steam works
+  too; choose it in the settings.
 
 ## Install
 
-The app needs Lutris 0.5.23 or newer, either your distribution's package or the Flatpak. Install one:
-
-| Distribution | Command |
-| --- | --- |
-| Arch, CachyOS, Manjaro | `sudo pacman -S --needed lutris umu-launcher` |
-| Fedora 44 or newer | `sudo dnf install lutris` |
-| openSUSE Tumbleweed | `sudo zypper install lutris` |
-| Debian, Ubuntu, Linux Mint and others | `flatpak install flathub net.lutris.Lutris` |
-
-Debian and Ubuntu ship an older Lutris, so use the Flatpak there. Lutris needs
-[umu-launcher](https://github.com/Open-Wine-Components/umu-launcher) to run Proton; the Flatpak includes it, and
-your distribution may have a package for it.
-
-Then run:
-
 ```sh
+git clone https://github.com/buyukcerci/lutris-game-importer.git
+cd lutris-game-importer
 ./install.sh
 ```
 
-This adds a launcher to the desktop and the application menu. Run `install.sh` again if you move this folder.
-It uses the system's Lutris if it is recent enough, and the Flatpak otherwise; with both, `./install.sh --native`
-or `./install.sh --flatpak` picks one. If Lutris is missing or too old, it tells you the command to install it,
-and offers the Flatpak too when your distribution's Lutris is too old.
+There is nothing to build. `install.sh` adds a launcher to the application menu and the desktop. It uses
+your system's Lutris if it's new enough and the Flatpak otherwise; if you have both,
+`./install.sh --native` or `./install.sh --flatpak` picks one. If Lutris is missing or too old, it tells
+you what to install.
 
-You also need a Proton version that Lutris can use, such as Proton-CachyOS (`proton-cachyos-slr` in the CachyOS
-repositories), GE-Proton, which Lutris can download, or one installed by Steam. The app uses the latest
-Proton-CachyOS unless you choose another version in its settings; without Proton-CachyOS, choose one there
-before adding games.
+The launcher points at this folder, so run `./install.sh` again if you move it. To update, `git pull`.
 
-### With Lutris' Flatpak
+### With the Lutris Flatpak
 
-The app then runs inside Lutris' Flatpak, so it sees what Lutris sees:
+The app runs inside Lutris' Flatpak and sees what Lutris sees:
 
-- Games and Wine prefixes in your home folder, `~/Games`, `/media` and `/run/media` work as they are. For a
-  folder elsewhere, such as `/mnt/games`, give Lutris access first:
-  `flatpak override --user --filesystem=/mnt/games net.lutris.Lutris`. The app tells you if a folder needs this.
-- Proton versions installed for the whole system, in `/usr/share/steam/compatibilitytools.d`, are out of the
-  Flatpak's reach, including the `proton-cachyos-slr` package. Those in Steam's library or in
-  `~/.local/share/Steam/compatibilitytools.d` work, and Lutris can download GE-Proton.
-- Lutris keeps its games in `~/.var/app/net.lutris.Lutris`, apart from those of a system Lutris.
+- Your home folder, `/media` and `/run/media` work out of the box. For a folder elsewhere, give Lutris
+  access first, e.g. `flatpak override --user --filesystem=/mnt/games net.lutris.Lutris`. The app tells
+  you when a folder needs this.
+- Proton installed system-wide (`/usr/share/steam/compatibilitytools.d`, which includes the
+  `proton-cachyos-slr` package) is out of the Flatpak's reach. Proton in Steam's library or in
+  `~/.local/share/Steam/compatibilitytools.d` works, and so does GE-Proton downloaded by Lutris.
+- The Flatpak keeps its games in `~/.var/app/net.lutris.Lutris`, separate from a system Lutris.
 
-## Use
+## Usage
 
-1. Click **Choose Folder…** and pick the folder your games are in, or the folder of a single game. You can
-   also drop the folder on the window. The button next to it, or F5, looks for games in it again.
-2. Check the list. The pencil next to a name changes the name the game gets in Lutris, and if a game has
-   several `.exe` files, you can pick the right one from its menu.
-3. Click **Install … to Lutris**, which says how many games you selected. While games are added, the same
-   button stops after the current one. If some couldn't be added, **Try Again** tries just those.
+1. **Choose Folder…** and pick the folder your games are in, or a single game's folder. Dropping the
+   folder on the window works too. F5 scans it again.
+2. Look over the list. The pencil renames a game; the menu under its name picks a different `.exe`.
+3. **Install to Lutris.** While it runs, the same button stops after the current game, and
+   **Try Again** retries only the games that failed.
 
-## Good to know
+If Lutris is open, restart it to see the new games.
 
-- The name, `.exe` and arguments of a game are read from what its store recorded when it was installed:
-  - **GOG:** the `goggame-*.info` file in the game's folder.
-  - **Epic:** the list of Legendary or Heroic, the `.egstore` folder that the Epic Games Launcher keeps in the
-    game's folder, and the launcher's own list if the game is in the same Wine prefix as the launcher.
-  - **itch.io:** the receipt that the itch app keeps in the game's `.itch` folder, and the game's `.itch.toml`
-    file if its developer made one.
+Each game gets its own prefix in `~/Games/Prefixes/<game>`; that's also where most save games end up.
+The gear in the top left has the settings: language, Proton version, prefix folder, cover art from
+lutris.net, and whether to create desktop and menu shortcuts.
 
-  For other games, or if a store's records don't say, the `.exe` is guessed from its name, location and size.
-- Every game has its own Wine prefix, in `~/Games/Prefixes/<game>` by default. Save games are usually in there.
-- With the `proton-cachyos-slr` package, games use new Proton versions as your system is updated.
-- A game that is already in Lutris isn't added twice. If you tick it anyway, only its Proton version and
-  shortcuts are updated.
+## Uninstall
 
-## Settings
+```sh
+./install.sh --uninstall
+```
 
-Click the gear in the top left corner to choose the language, the Proton version, the folder for Wine
-prefixes, whether to download cover art, and whether games get a shortcut on the desktop and in the
-application menu. They apply to the games you add from then on.
+Then delete the folder. Games you added stay in Lutris.
 
-## Languages
+## Something went wrong?
 
-The app is available in English and Turkish. It follows the desktop's language until you pick one in the
-settings (the gear in the top left corner). To add a language, copy `lutris_game_importer/locales/en.json`
-to e.g. `de.json` and translate the texts; no code needs to change. The tests check that no text is missing.
+Start the app from a terminal to see its output. From the app's folder:
+
+```sh
+python3 main.py                                                                  # system Lutris
+flatpak run --command=python3 --filesystem="$PWD:ro" net.lutris.Lutris main.py  # Lutris Flatpak
+```
+
+Then [open an issue](https://github.com/buyukcerci/lutris-game-importer/issues) with that output, your
+distribution and the game.
+
+## Translations
+
+English and Turkish are included. The app follows your desktop's language unless you pick one in the
+settings. To add a language, copy `lutris_game_importer/locales/en.json` to e.g. `de.json` and translate
+the values; no code changes are needed, and the tests catch missing texts.
 
 ## Development
 
-`scanner.py` finds the games, `icons.py` reads their icons and `backend.py` adds them to Lutris. `system.py` knows the distributions and
-whether Lutris is a Flatpak; `install.sh` uses it too. `gui.py` is the window, with the settings in
-`settings_page.py` and shared widgets in `widgets.py`. `settings.py` stores the settings and `i18n.py` loads the
-translations. Run the tests with `python3 -m unittest`; GitHub runs them too, on every push and pull
-request.
+```sh
+python3 -m unittest
+```
+
+The tests need neither Lutris nor GTK, and GitHub runs them on every push. `scanner.py` finds the games,
+`backend.py` adds them to Lutris and `gui.py` is the window.
+
+## License
+
+[MIT](LICENSE)
