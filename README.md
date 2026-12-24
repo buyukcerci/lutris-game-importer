@@ -9,8 +9,8 @@ You have a drive full of Windows games you already installed: GOG offline instal
 Heroic, itch.io downloads, old DRM-free folders. Lutris can run all of them, but adding them means going
 through "Add locally installed game" once per game and picking the `.exe`, prefix and runner by hand.
 
-This app does that for a whole folder at once. Point it at the folder, untick anything you don't want,
-click Install. Each game ends up in Lutris with its own Wine prefix, Proton, an icon and a desktop shortcut.
+This app does that for a whole folder at once. Point it at the folder, deselect anything you don't want,
+click Add. Each game ends up in Lutris with its own Wine prefix, Proton, an icon and a desktop shortcut.
 
 <!-- TODO: screenshot of the main window with a few games found, saved as assets/screenshot.png -->
 
@@ -24,7 +24,7 @@ click Install. Each game ends up in Lutris with its own Wine prefix, Proton, an 
 - **Everything else:** guesses the `.exe` from its name, folder and size. Installers, redistributables
   and crash reporters are skipped, and launchers or config tools go below the game. If a game has several
   `.exe` files, you can pick another one.
-- Games that are already in Lutris are marked and unticked, so they aren't added twice.
+- Games that are already in Lutris are listed separately and not selected, so they aren't added twice.
 
 Games are added through Lutris' own code, so they look exactly like games you added by hand.
 
@@ -74,17 +74,19 @@ The app runs inside Lutris' Flatpak and sees what Lutris sees:
 
 ## Usage
 
-1. **Choose Folder…** and pick the folder your games are in, or a single game's folder. Dropping the
-   folder on the window works too. F5 scans it again.
-2. Look over the list. The pencil renames a game; the menu under its name picks a different `.exe`.
-3. **Install to Lutris.** While it runs, the same button stops after the current game, and
-   **Try Again** retries only the games that failed.
+1. **Choose folder** and pick the folder your games are in, or a single game's folder. Dropping the
+   folder on the window works too. Later, the folder's name in the top left picks another one, and F5
+   scans it again.
+2. Look over the list. Click a game to select or deselect it. The pencil next to its name renames it,
+   and if the game has several `.exe` files, the one under its name is a button to pick another.
+3. **Add to Lutris.** **Stop** finishes the current game first, and **Try again** retries only the games
+   that failed.
 
 If Lutris is open, restart it to see the new games.
 
 Each game gets its own prefix in `~/Games/Prefixes/<game>`; that's also where most save games end up.
-The gear in the top left has the settings: language, Proton version, prefix folder, cover art from
-lutris.net, and whether to create desktop and menu shortcuts.
+The Proton version is at the bottom left. The other settings are behind the button in the top right:
+prefix folder, cover art from lutris.net, whether to create desktop and menu shortcuts, and language.
 
 ## Uninstall
 
@@ -119,7 +121,7 @@ python3 -m unittest
 ```
 
 The tests need neither Lutris nor GTK, and GitHub runs them on every push. `scanner.py` finds the games,
-`backend.py` adds them to Lutris and `gui.py` is the window.
+`backend.py` adds them to Lutris and `gui.py` is the window, with its colors and shapes in `style.py`.
 
 ## License
 

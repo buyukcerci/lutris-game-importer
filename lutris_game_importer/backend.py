@@ -75,6 +75,13 @@ class ProtonVersion:
     def label(self) -> str:
         return f"{self.name} ({self.build})" if self.build else self.name
 
+    @property
+    def short_label(self) -> str:
+        """For a button, where the package's name and the build's date would be too much."""
+        if self.is_cachyos and self.build:
+            return f"Proton-CachyOS {self.build.split('-')[0]}"
+        return self.name
+
 
 @dataclass
 class ExistingGame:
@@ -310,13 +317,20 @@ def download_artwork(games: list[Game]) -> None:
 LUTRIS_DESKTOP_ID = "net.lutris.Lutris.desktop"
 
 
+def _lutris_launcher() -> Gio.DesktopAppInfo | None:
+    try:
+        return Gio.DesktopAppInfo.new(LUTRIS_DESKTOP_ID)
+    except TypeError:  # what PyGObject raises if there is no such launcher
+        return None
+
+
 def can_open_lutris() -> bool:
-    return Gio.DesktopAppInfo.new(LUTRIS_DESKTOP_ID) is not None
+    return _lutris_launcher() is not None
 
 
 def open_lutris() -> bool:
     """Start Lutris as its launcher does, and return whether that worked."""
-    app_info = Gio.DesktopAppInfo.new(LUTRIS_DESKTOP_ID)
+    app_info = _lutris_launcher()
     try:
         return bool(app_info and app_info.launch([], None))
     except GLib.Error:

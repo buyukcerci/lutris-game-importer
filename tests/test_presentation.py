@@ -1,39 +1,101 @@
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from lutris_game_importer import i18n, presentation
-from lutris_game_importer.presentation import ERROR, INFO, WARNING
+from lutris_game_importer.presentation import Result
 
 
-class InstallButtonTest(unittest.TestCase):
+class EnglishTest(unittest.TestCase):
     def setUp(self):
         self.addCleanup(i18n.set_language, i18n.current_language())
         i18n.set_language("en")
 
-    def test_counts_the_selected_games(self):
-        self.assertEqual(
-            presentation.install_button(1, has_proton=True),
-            presentation.InstallButton("Install 1 Game to Lutris", presentation.INSTALL),
-        )
-        self.assertEqual(presentation.install_button(5, has_proton=True).label, "Install 5 Games to Lutris")
 
-    def test_nothing_selected(self):
-        self.assertIsNone(presentation.install_button(0, has_proton=True).action)
-
-    def test_stops_while_adding(self):
-        self.assertEqual(
-            presentation.install_button(3, has_proton=True, installing=True),
-            presentation.InstallButton("Stop", presentation.STOP),
-        )
-        # Waits for the game being added, and can't be clicked meanwhile
-        self.assertIsNone(presentation.install_button(3, has_proton=True, installing=True, stopping=True).action)
-
-    def test_without_proton_leads_to_the_settings(self):
+class BottomBarTest(unittest.TestCase):
+    def test_before_adding(self):
+        self.assertEqual(presentation.bottom_bar(3, has_proton=True), presentation.INSTALL)
+        self.assertEqual(presentation.bottom_bar(0, has_proton=True), presentation.INSTALL)
         for selected in (0, 3):
-            button = presentation.install_button(selected, has_proton=False)
-            self.assertEqual(button.action, presentation.CHOOSE_PROTON)
-            self.assertEqual(button.label, "Choose a Proton Version…")
+            self.assertEqual(presentation.bottom_bar(selected, has_proton=False), presentation.NO_PROTON)
+
+    def test_while_adding(self):
+        # Even if Proton is removed meanwhile, or there is the result of the last time
+        self.assertEqual(
+            presentation.bottom_bar(3, has_proton=False, installing=True, has_result=True), presentation.PROGRESS
+        )
+
+    def test_result_stays_until_other_games_are_selected(self):
+        self.assertEqual(presentation.bottom_bar(0, has_proton=True, has_result=True), presentation.RESULT)
+        self.assertEqual(presentation.bottom_bar(1, has_proton=True, has_result=True), presentation.INSTALL)
+
+
+class TextsTest(EnglishTest):
+    def test_install_label_counts_the_selected_games(self):
+        self.assertEqual(presentation.install_label(0), "Add to Lutris")
+        self.assertEqual(presentation.install_label(1), "Add 1 game to Lutris")
+        self.assertEqual(presentation.install_label(5), "Add 5 games to Lutris")
+
+    def test_found(self):
+        self.assertEqual(presentation.found_title(1), "1 game found")
+        self.assertEqual(presentation.found_title(8), "8 games found")
+
+    def test_selection(self):
+        self.assertEqual(presentation.selection_text(1, new=4), "1 game selected")
+        self.assertEqual(presentation.selection_text(4, new=4), "4 games selected")
+        self.assertEqual(presentation.selection_text(0, new=4), "Select those you want to add")
+        # Nothing to do, though the games can be selected to update their Proton version
+        self.assertEqual(presentation.selection_text(0, new=0), "All of them are in Lutris already")
+        self.assertEqual(presentation.selection_text(2, new=0), "2 games selected")
+
+    def test_initial(self):
+        self.assertEqual(presentation.initial("hades"), "H")
+        self.assertEqual(presentation.initial("[prototype]"), "P")
+        self.assertEqual(presentation.initial("1954"), "1")
+        self.assertEqual(presentation.initial("***"), "?")
+
+    def test_error_text(self):
+        error = OSError(28, "No space left on device", "/games/x")
+        self.assertEqual(presentation.error_text(error), "No space left on device")
+        self.assertEqual(presentation.error_text(ValueError("Something else")), "Something else")
+        self.assertEqual(presentation.error_text(KeyError()), "KeyError")
+
+
+class ProtonChoicesTest(EnglishTest):
+    CACHYOS = SimpleNamespace(
+        name="proton-cachyos-slr",
+        build="11.0-20261015",
+        label="proton-cachyos-slr (11.0-20261015)",
+        short_label="Proton-CachyOS 11.0",
+    )
+    GE = SimpleNamespace(name="GE-Proton11-3", build="", label="GE-Proton11-3", short_label="GE-Proton11-3")
+
+    def test_latest_comes_first(self):
+        choices, chosen, short_labels = presentation.proton_choices([self.CACHYOS, self.GE], self.CACHYOS, "")
+        self.assertEqual(
+            list(choices.items()),
+            [
+                ("", "Latest Proton-CachyOS (11.0-20261015)"),
+                ("proton-cachyos-slr", "proton-cachyos-slr (11.0-20261015)"),
+                ("GE-Proton11-3", "GE-Proton11-3"),
+            ],
+        )
+        self.assertEqual(chosen, "")
+        self.assertEqual(short_labels[""], "Proton-CachyOS 11.0")
+
+    def test_chosen_version(self):
+        _choices, chosen, _labels = presentation.proton_choices([self.CACHYOS, self.GE], self.CACHYOS, self.GE.name)
+        self.assertEqual(chosen, self.GE.name)
+
+    def test_removed_version_is_replaced_by_the_latest(self):
+        self.assertEqual(presentation.proton_choices([self.CACHYOS], self.CACHYOS, "GE-Proton11-3")[1], "")
+
+    def test_without_proton_cachyos(self):
+        choices, chosen, short_labels = presentation.proton_choices([self.GE], None, "")
+        self.assertEqual(choices[""], "Latest Proton-CachyOS (not installed)")
+        self.assertEqual(chosen, "")
+        self.assertNotIn("", short_labels)
 
 
 class FolderFromUrisTest(unittest.TestCase):
@@ -77,41 +139,38 @@ class GameNameTest(unittest.TestCase):
         self.assertEqual(presentation.game_name("   ", "Hades"), "Hades")
 
 
-class InstallSummaryTest(unittest.TestCase):
-    def setUp(self):
-        self.addCleanup(i18n.set_language, i18n.current_language())
-        i18n.set_language("en")
-
+class InstallSummaryTest(EnglishTest):
     def test_all_added(self):
-        summary = presentation.install_summary(3, 0, desktop_shortcuts=True, lutris_running=False)
-        self.assertEqual(summary.kind, INFO)
-        self.assertEqual(summary.text, "Games added to Lutris: 3. Their icons are on the desktop.")
+        summary = presentation.install_summary(Result(added=3, desktop_shortcuts=True))
+        self.assertEqual(summary.title, "3 games added to Lutris")
+        self.assertEqual(summary.text, "Their icons are on the desktop.")
+        self.assertEqual(presentation.install_summary(Result(added=1)).title, "1 game added to Lutris")
+
+    def test_nothing_to_add_to_the_title(self):
+        self.assertEqual(presentation.install_summary(Result(added=3)).text, "")
 
     def test_some_failed(self):
-        summary = presentation.install_summary(2, 1, desktop_shortcuts=False, lutris_running=True)
-        self.assertEqual(summary.kind, WARNING)
+        summary = presentation.install_summary(Result(added=2, failed=1, lutris_running=True))
+        self.assertEqual(summary.title, "2 games added to Lutris")
         self.assertIn("couldn't be added: 1", summary.text)
         self.assertIn("restart it", summary.text)
         self.assertNotIn("desktop", summary.text)
 
     def test_some_without_shortcuts(self):
-        summary = presentation.install_summary(3, 0, desktop_shortcuts=True, lutris_running=False, incomplete=1)
-        self.assertEqual(summary.kind, WARNING)
+        summary = presentation.install_summary(Result(added=3, incomplete=1, desktop_shortcuts=True))
         self.assertEqual(
-            summary.text,
-            "Games added to Lutris: 3. Their icons are on the desktop. Games added without their icon or shortcuts: 1.",
+            summary.text, "Their icons are on the desktop. Games added without their icon or shortcuts: 1."
         )
-        summary = presentation.install_summary(1, 0, desktop_shortcuts=True, lutris_running=False, incomplete=1)
+        summary = presentation.install_summary(Result(added=1, incomplete=1, desktop_shortcuts=True))
         self.assertNotIn("on the desktop", summary.text)
 
     def test_stopped(self):
-        summary = presentation.install_summary(1, 0, desktop_shortcuts=False, lutris_running=False, stopped=4)
-        self.assertEqual(summary.kind, WARNING)
-        self.assertEqual(summary.text, "Games added to Lutris: 1. Games not added because you stopped: 4.")
+        summary = presentation.install_summary(Result(added=1, stopped=4))
+        self.assertEqual(summary.text, "Games not added because you stopped: 4.")
 
     def test_all_failed(self):
-        summary = presentation.install_summary(0, 2, desktop_shortcuts=True, lutris_running=True)
-        self.assertEqual(summary.kind, ERROR)
+        summary = presentation.install_summary(Result(added=0, failed=2, desktop_shortcuts=True, lutris_running=True))
+        self.assertEqual(summary.title, "No games were added")
         # Nothing was added, so there is nothing to see in Lutris or on the desktop
         self.assertEqual(summary.text, "Games that couldn't be added: 2.")
 
