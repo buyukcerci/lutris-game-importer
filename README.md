@@ -25,6 +25,7 @@ click Add. Each game ends up in Lutris with its own Wine prefix, Proton, an icon
   and crash reporters are skipped, and launchers or config tools go below the game. If a game has several
   `.exe` files, you can pick another one.
 - Games that are already in Lutris are listed separately and not selected, so they aren't added twice.
+  Select one to give it another Proton version.
 
 Games are added through Lutris' own code, so they look exactly like games you added by hand.
 
@@ -79,14 +80,16 @@ The app runs inside Lutris' Flatpak and sees what Lutris sees:
    scans it again.
 2. Look over the list. Click a game to select or deselect it. The pencil next to its name renames it,
    and if the game has several `.exe` files, the one under its name is a button to pick another.
+   The Proton version next to a game is a button as well, for a game that needs another one.
 3. **Add to Lutris.** **Stop** finishes the current game first, and **Try again** retries only the games
    that failed.
 
 If Lutris is open, restart it to see the new games.
 
 Each game gets its own prefix in `~/Games/Prefixes/<game>`; that's also where most save games end up.
-The Proton version is at the bottom left. The other settings are behind the button in the top right:
-prefix folder, cover art from lutris.net, whether to create desktop and menu shortcuts, and language.
+The Proton version at the bottom left is the default: games you don't choose another one for get it. The
+other settings are behind the button in the top right: prefix folder, cover art from lutris.net, whether
+to create desktop and menu shortcuts, and language.
 
 ## Uninstall
 
