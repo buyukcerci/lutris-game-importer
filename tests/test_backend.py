@@ -134,6 +134,13 @@ class BackendTest(unittest.TestCase):
         with self.assertRaises(backend.BackendError):
             backend.install_game(game, game.executables[0], backend.ProtonVersion("proton", "", ()), self.options())
 
+    def test_lutris_without_a_launcher(self):
+        backend = self.backend()
+        self.assertTrue(backend.can_open_lutris())
+        backend.Gio.DesktopAppInfo.new.side_effect = TypeError("constructor returned NULL")
+        self.assertFalse(backend.can_open_lutris())
+        self.assertFalse(backend.open_lutris())
+
     def test_unique_slug(self):
         self.lutris.add_game("Hades", "", slug="hades")
         self.lutris.add_game("Hades", "", slug="hades-2")
