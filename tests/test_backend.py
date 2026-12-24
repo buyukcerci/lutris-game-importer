@@ -134,6 +134,15 @@ class BackendTest(unittest.TestCase):
         with self.assertRaises(backend.BackendError):
             backend.install_game(game, game.executables[0], backend.ProtonVersion("proton", "", ()), self.options())
 
+    def test_proton_labels(self):
+        proton_version = self.backend().ProtonVersion
+        version = proton_version("proton-cachyos-slr", "11.0-20261015", ())
+        self.assertEqual(version.label, "proton-cachyos-slr (11.0-20261015)")
+        self.assertEqual(version.short_label, "Proton-CachyOS 11.0")
+        # Others go by their name, as does a Proton-CachyOS whose build is unknown
+        self.assertEqual(proton_version("GE-Proton11-3", "", ()).short_label, "GE-Proton11-3")
+        self.assertEqual(proton_version("proton-cachyos-slr", "", ()).short_label, "proton-cachyos-slr")
+
     def test_lutris_without_a_launcher(self):
         backend = self.backend()
         self.assertTrue(backend.can_open_lutris())

@@ -75,6 +75,13 @@ class ProtonVersion:
     def label(self) -> str:
         return f"{self.name} ({self.build})" if self.build else self.name
 
+    @property
+    def short_label(self) -> str:
+        """For a button, where the package's name and the build's date would be too much."""
+        if self.is_cachyos and self.build:
+            return f"Proton-CachyOS {self.build.split('-')[0]}"
+        return self.name
+
 
 @dataclass
 class ExistingGame:

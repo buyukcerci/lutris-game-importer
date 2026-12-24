@@ -9,46 +9,53 @@ from urllib.parse import unquote, urlparse
 from .i18n import t
 from .scanner import LAYOUT_DIRS
 
-# Kinds of message, from good to bad news
-INFO = "info"
-WARNING = "warning"
-ERROR = "error"
-
-
-@dataclass
-class Summary:
-    """What to tell the user once the games are added."""
-
-    kind: str
-    text: str
-
-
-# What the Install button does
+# What the bar at the bottom of the window offers
 INSTALL = "install"
-CHOOSE_PROTON = "choose_proton"
-STOP = "stop"
+PROGRESS = "progress"
+RESULT = "result"
+NO_PROTON = "no_proton"
 
 
-@dataclass
-class InstallButton:
-    label: str
-    action: str | None  # None if it can't be clicked
-
-
-def install_button(
-    selected: int, has_proton: bool, installing: bool = False, stopping: bool = False
-) -> InstallButton:
-    """Say how many games will be added, or what is missing before any can be. While games
-    are added, the button stops after the current one."""
+def bottom_bar(selected: int, has_proton: bool, installing: bool = False, has_result: bool = False) -> str:
+    """Once games were added, what to do next is shown until other games are selected."""
     if installing:
-        return InstallButton(t("stopping"), None) if stopping else InstallButton(t("stop"), STOP)
-    if not has_proton:
-        return InstallButton(t("choose_proton"), CHOOSE_PROTON)
+        return PROGRESS
+    if has_result and not selected:
+        return RESULT
+    return INSTALL if has_proton else NO_PROTON
+
+
+def install_label(selected: int) -> str:
+    """Say how many games will be added."""
     if selected == 0:
-        return InstallButton(t("install"), None)
-    if selected == 1:
-        return InstallButton(t("install_one"), INSTALL)
-    return InstallButton(t("install_many", count=selected), INSTALL)
+        return t("install")
+    return t("install_one") if selected == 1 else t("install_many", count=selected)
+
+
+def found_title(count: int) -> str:
+    return t("found_one") if count == 1 else t("found_many", count=count)
+
+
+def selection_text(selected: int, new: int) -> str:
+    """Below the title: how many of the games found are selected. 'new' counts those that
+    aren't in Lutris yet."""
+    if selected == 0:
+        return t("selected_none") if new else t("all_in_lutris")
+    return t("selected_one") if selected == 1 else t("selected_many", count=selected)
+
+
+def proton_choices(versions: list, latest, wanted: str) -> tuple[dict[str, str], str, dict[str, str]]:
+    """The Proton versions to choose from, by name, with the latest Proton-CachyOS under an
+    empty name; the one that is chosen; and what a button calls each. 'latest' is None if
+    there is no Proton-CachyOS."""
+    # Without a build, e.g. if its version file says none, the name tells which one it is
+    choices = {"": t("proton_latest", build=latest.build or latest.name) if latest else t("proton_latest_missing")}
+    choices |= {version.name: version.label for version in versions}
+    short_labels = {version.name: version.short_label for version in versions}
+    if latest:
+        short_labels[""] = latest.short_label
+    # A version that was removed is replaced by the latest Proton-CachyOS
+    return choices, wanted if wanted in choices else "", short_labels
 
 
 def folder_from_uris(uris: list[str]) -> Path | None:
@@ -74,26 +81,55 @@ def game_name(text: str, current: str) -> str:
     return " ".join(text.split()) or current
 
 
-def install_summary(
-    added: int, failed: int, desktop_shortcuts: bool, lutris_running: bool, stopped: int = 0, incomplete: int = 0
-) -> Summary:
-    """'stopped' counts the games that weren't added because the user stopped, and 'incomplete'
-    those of the games added whose icon or shortcuts couldn't be created."""
-    parts = [t("installed_count", count=added)] if added else []
-    if added > incomplete and desktop_shortcuts:
-        parts.append(t("shortcuts_on_desktop"))
-    if incomplete:
-        parts.append(t("incomplete_count", count=incomplete))
-    if failed:
-        parts.append(t("failed_count", count=failed))
-    if stopped:
-        parts.append(t("stopped_count", count=stopped))
-    if added and lutris_running:
-        parts.append(t("restart_lutris"))
-    if failed and not added:
-        kind = ERROR
-    elif failed or stopped or incomplete:
-        kind = WARNING
+def initial(name: str) -> str:
+    """The letter that stands for a game without an icon."""
+    return next((character.upper() for character in name if character.isalnum()), "?")
+
+
+def error_text(error: Exception) -> str:
+    """Why a game couldn't be added, in words: without the number that errors of the system
+    start with, and the path they end with."""
+    if isinstance(error, OSError) and error.strerror:
+        return error.strerror
+    return str(error) or type(error).__name__
+
+
+@dataclass
+class Result:
+    """What came of adding games."""
+
+    added: int
+    failed: int = 0
+    stopped: int = 0  # not added because the user stopped
+    incomplete: int = 0  # of those added, without their icon or shortcuts
+    desktop_shortcuts: bool = False
+    lutris_running: bool = False
+
+
+@dataclass
+class Summary:
+    """What to tell the user once the games are added."""
+
+    title: str
+    text: str
+
+
+def install_summary(result: Result) -> Summary:
+    if result.added == 0:
+        title = t("installed_none")
+    elif result.added == 1:
+        title = t("installed_one")
     else:
-        kind = INFO
-    return Summary(kind, " ".join(parts))
+        title = t("installed_many", count=result.added)
+    parts = []
+    if result.added > result.incomplete and result.desktop_shortcuts:
+        parts.append(t("shortcuts_on_desktop"))
+    if result.incomplete:
+        parts.append(t("incomplete_count", count=result.incomplete))
+    if result.failed:
+        parts.append(t("failed_count", count=result.failed))
+    if result.stopped:
+        parts.append(t("stopped_count", count=result.stopped))
+    if result.added and result.lutris_running:
+        parts.append(t("restart_lutris"))
+    return Summary(title, " ".join(parts))
