@@ -18,6 +18,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango  # noqa: E402
 
 from . import APP_ID, APP_NAME, i18n, icons, presentation, system  # noqa: E402
+from .game_proton import GameProton  # noqa: E402
 from .game_row import GameRow, RowState  # noqa: E402
 from .i18n import t  # noqa: E402
 from .presentation import Result  # noqa: E402
@@ -51,6 +52,7 @@ GAMES = "games"
 
 class MainWindow(Gtk.ApplicationWindow):
     MAX_WIDTH = 900  # of the games in a wide window
+    NARROW_WIDTH = 600  # below which a game's Proton version doesn't fit next to its name
 
     def __init__(self, application: Gtk.Application, backend, settings: Settings) -> None:
         super().__init__(application=application, title=APP_NAME, default_width=680, default_height=640)
@@ -69,6 +71,8 @@ class MainWindow(Gtk.ApplicationWindow):
         self.result: Result | None = None  # of adding games, until the next scan
         self.can_open_lutris = False  # and see the games that were added
         self.selecting = False  # several games at once
+        self.narrow = False
+        self.status_width = Gtk.SizeGroup(mode=Gtk.SizeGroupMode.HORIZONTAL)  # the same for all games
         self.progress = (0, 0, "")  # the number of the game being added, of how many, and its name
 
         self.set_titlebar(self.build_header())
@@ -152,14 +156,20 @@ class MainWindow(Gtk.ApplicationWindow):
         """Show the games found again, after the window was rebuilt."""
         self.failed_rows = []
         for state, failed in states:
-            row = GameRow(state.game, state.installed_executable, self.on_selection_changed)
-            self.list_box.add(row)
+            row = self.add_row(state.game, state.installed_executable, state.proton)
             row.restore(state)
             if failed:
                 self.failed_rows.append(row)  # for Try Again
         self.view.set_visible_child_name(GAMES)
-        self.update()
+        self.refresh_proton()
         self.load_icons()
+
+    def add_row(self, game: GameCandidate, installed_executable: Path | None, proton: GameProton) -> GameRow:
+        row = GameRow(game, installed_executable, proton, self.on_row_changed)
+        row.set_narrow(self.narrow)
+        self.status_width.add_widget(row.status)
+        self.list_box.add(row)
+        return row
 
     def build_games_page(self) -> Gtk.Widget:
         self.view = Gtk.Stack()
@@ -170,6 +180,7 @@ class MainWindow(Gtk.ApplicationWindow):
         games.pack_start(self.build_list(), True, True, 0)
         games.pack_start(self.build_bottom_bar(), False, False, 0)
         self.view.add_named(games, GAMES)
+        self.view.connect("size-allocate", self.on_view_resized)
         return self.view
 
     @staticmethod
@@ -304,7 +315,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self.bottom_bar = Gtk.Stack(vhomogeneous=False, hhomogeneous=False)
 
         bar = self.add_bar(presentation.INSTALL, margin_start=10)
-        self.proton_dropdown = Dropdown({}, on_selected=self.on_proton_selected, upwards=True)
+        self.proton_dropdown = Dropdown(
+            {}, on_selected=self.on_proton_selected, upwards=True, footer=self.build_proton_reset()
+        )
         bar.pack_start(add_classes(self.proton_dropdown, "flat-button", "dim"), False, True, 0)
         self.install_button = text_button("", "main-button")
         self.install_button.connect("clicked", lambda _button: self.install())
@@ -353,6 +366,17 @@ class MainWindow(Gtk.ApplicationWindow):
         bar.pack_end(self.retry_button, False, False, 0)
         return add_classes(self.bottom_bar, "bottom-bar")
 
+    def build_proton_reset(self) -> Gtk.Widget:
+        """Below the default Proton version: how many games have another one, and a way back."""
+        self.proton_own_label = Gtk.Label(xalign=0)
+        button = text_button(t("proton_reset"), "flat-button", "link")
+        button.connect("clicked", lambda _button: self.reset_proton())
+        self.proton_reset = Gtk.Box(spacing=12, margin_start=10, margin_top=4)
+        self.proton_reset.pack_start(add_classes(self.proton_own_label, "small", "dim"), True, True, 0)
+        self.proton_reset.pack_end(button, False, False, 0)
+        self.proton_reset.show_all()
+        return self.proton_reset
+
     def add_bar(self, name: str, margin_start: int = 20) -> Gtk.Box:
         """The margin is smaller for a flat button, whose text has a margin of its own."""
         bar = Gtk.Box(spacing=14, margin=12, margin_start=margin_start, margin_end=20)
@@ -397,7 +421,8 @@ class MainWindow(Gtk.ApplicationWindow):
             title, text = summary.title, summary.text
         else:
             title = presentation.found_title(len(self.rows))
-            text = presentation.selection_text(selected, len(new))
+            different = sum(row.check.get_active() and row.proton.is_different for row in self.rows)
+            text = presentation.selection_text(selected, len(new), different)
         self.games_title.set_text(title)
         self.games_text.set_text(text)
         self.games_text.set_visible(bool(text))
@@ -409,6 +434,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self.bottom_bar.set_visible_child_name(
             presentation.bottom_bar(selected, bool(self.proton_version), self.installing, self.result is not None)
         )
+        own = sum(row.proton.is_different and not row.added for row in self.rows)
+        self.proton_reset.set_visible(own > 0)
+        self.proton_own_label.set_text(t("proton_own_count", count=own))
         self.install_button.set_label(presentation.install_label(selected))
         self.install_button.set_sensitive(selected > 0)
         self.stop_button.set_sensitive(not self.stop_requested)
@@ -427,7 +455,8 @@ class MainWindow(Gtk.ApplicationWindow):
         self.settings_button.set_visible(on_games_page)
 
     def refresh_proton(self) -> None:
-        """Look which Proton versions there are, and show the one that games will use."""
+        """Look which Proton versions there are, and show the one that games will use, unless they
+        have one of their own."""
         self.proton_version = self.backend.find_proton(self.settings.proton)
         versions = self.backend.list_proton_versions()
         choices, chosen, short_labels = presentation.proton_choices(
@@ -436,6 +465,9 @@ class MainWindow(Gtk.ApplicationWindow):
         self.proton_dropdown.set_choices(choices, chosen, short_labels)
         self.proton_dropdown.set_tooltip_text(t("proton") + f": {choices[chosen]}")
         self.settings_page.show_proton()
+        if not self.installing:  # games being added keep to the version they had at the start
+            for row in self.rows:
+                row.refresh_proton(versions, self.proton_version, short_labels)
 
         self.choose_proton_button.set_choices({version.name: version.label for version in versions}, None)
         self.choose_proton_button.set_visible(bool(versions))
@@ -453,6 +485,19 @@ class MainWindow(Gtk.ApplicationWindow):
         self.settings.save()
         # Not right away, as this replaces the choices of the dropdown that is still handling the click
         GLib.idle_add(lambda: self.refresh_proton() and False)
+
+    def reset_proton(self) -> None:
+        self.proton_dropdown.get_popover().popdown()
+        for row in self.rows:
+            row.reset_proton()
+        self.update()
+
+    def on_view_resized(self, _view: Gtk.Widget, allocation: Gdk.Rectangle) -> None:
+        narrow = allocation.width < self.NARROW_WIDTH
+        if narrow != self.narrow:
+            self.narrow = narrow
+            # Not right away, as this is in the middle of laying out the window
+            GLib.idle_add(lambda: [row.set_narrow(self.narrow) for row in self.rows] and False)
 
     def on_language_changed(self) -> None:
         i18n.set_language(self.settings.language)
@@ -502,7 +547,7 @@ class MainWindow(Gtk.ApplicationWindow):
         if not renaming and not just_renamed:
             row.toggle()
 
-    def on_selection_changed(self) -> None:
+    def on_row_changed(self) -> None:
         if not self.selecting:
             self.update()
 
@@ -562,17 +607,22 @@ class MainWindow(Gtk.ApplicationWindow):
         self.view.set_visible_child_name(SCANNING)
         self.update()
 
-        def work() -> list[tuple[GameCandidate, Path | None]]:
+        def work() -> list[tuple[GameCandidate, Path | None, GameProton]]:
             found = []
             lutris_executables = self.backend.installed_executables()
             for game in find_games(folder):
                 existing_game = self.backend.find_existing_game(game, lutris_executables)
-                found.append((game, existing_game.executable if existing_game else None))
+                if existing_game:
+                    found.append((game, existing_game.executable, GameProton(in_lutris=True, current=existing_game.proton)))
+                else:
+                    found.append((game, None, GameProton()))
             return found
 
         run_async(work, self.on_scan_done)
 
-    def on_scan_done(self, found: list[tuple[GameCandidate, Path | None]] | None, error: Exception | None) -> None:
+    def on_scan_done(
+        self, found: list[tuple[GameCandidate, Path | None, GameProton]] | None, error: Exception | None
+    ) -> None:
         self.busy = False
         if error:
             self.show_message("dialog-warning-symbolic", t("scan_failed"), str(error), t("choose_other_folder"))
@@ -582,11 +632,11 @@ class MainWindow(Gtk.ApplicationWindow):
             )
         else:
             # Those that are in Lutris already come last
-            for game, installed_executable in sorted(found, key=lambda item: item[1] is not None):
-                self.list_box.add(GameRow(game, installed_executable, self.on_selection_changed))
+            for game, installed_executable, proton in sorted(found, key=lambda item: item[1] is not None):
+                self.add_row(game, installed_executable, proton)
             self.view.set_visible_child_name(GAMES)
             self.scroller.get_vadjustment().set_value(0)
-        self.update()
+        self.refresh_proton()  # another version may have been installed since the last time
         self.load_icons()
 
     def load_icons(self) -> None:
@@ -605,9 +655,14 @@ class MainWindow(Gtk.ApplicationWindow):
     def install(self) -> None:
         for row in self.rows:
             row.finish_renaming(True)
-        self.refresh_proton()
         rows = [row for row in self.rows if row.check.get_active()]
+        noticed = [row for row in rows if row.proton.removed]
+        self.refresh_proton()
         if not self.proton_version or not rows:
+            return
+        removed = [row for row in rows if row.proton.removed and row not in noticed]
+        if removed:
+            self.scroll_to(removed[0])  # it says that it would get another version than the one chosen
             return
         self.result = None
         self.installing = self.busy = True
@@ -617,11 +672,9 @@ class MainWindow(Gtk.ApplicationWindow):
         for row in self.rows:
             row.lock(True)
         # Keep to the current settings, even if they are changed meanwhile
-        self.install_next(rows, len(rows), self.proton_version, replace(self.settings), [])
+        self.install_next(rows, len(rows), replace(self.settings), [])
 
-    def install_next(
-        self, rows: list[GameRow], count: int, proton_version, settings: Settings, installed: list
-    ) -> None:
+    def install_next(self, rows: list[GameRow], count: int, settings: Settings, installed: list) -> None:
         if not rows or self.stop_requested:
             self.on_install_done(settings, installed, stopped=len(rows))
             return
@@ -631,7 +684,7 @@ class MainWindow(Gtk.ApplicationWindow):
         self.update()
         self.scroll_to(row)
         # Widgets may only be used in this thread, so get the choice first
-        executable = row.executable
+        executable, proton_version = row.executable, row.proton.version
 
         def on_done(result, error: Exception | None) -> None:
             if error:
@@ -642,7 +695,7 @@ class MainWindow(Gtk.ApplicationWindow):
                 installed.append(result.game)
                 if result.missing:
                     self.incomplete_rows.append(row)
-            self.install_next(remaining, count, proton_version, settings, installed)
+            self.install_next(remaining, count, settings, installed)
 
         run_async(
             lambda: self.backend.install_game(row.game, executable, proton_version, settings), on_done, finish=True
@@ -675,7 +728,7 @@ class MainWindow(Gtk.ApplicationWindow):
             row.lock(False)
         if self.failed_rows:
             self.scroll_to(self.failed_rows[0])
-        self.update()
+        self.refresh_proton()  # the default may have been changed meanwhile
         for button in (self.open_lutris_button, self.retry_button):
             if button.get_visible() and self.bottom_bar.get_visible_child_name() == presentation.RESULT:
                 button.grab_focus()

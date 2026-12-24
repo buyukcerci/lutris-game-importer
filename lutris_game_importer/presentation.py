@@ -36,12 +36,24 @@ def found_title(count: int) -> str:
     return t("found_one") if count == 1 else t("found_many", count=count)
 
 
-def selection_text(selected: int, new: int) -> str:
+def selection_text(selected: int, new: int, different: int = 0) -> str:
     """Below the title: how many of the games found are selected. 'new' counts those that
-    aren't in Lutris yet."""
+    aren't in Lutris yet, and 'different' those selected that don't get the default Proton version."""
     if selected == 0:
         return t("selected_none") if new else t("all_in_lutris")
-    return t("selected_one") if selected == 1 else t("selected_many", count=selected)
+    text = t("selected_one") if selected == 1 else t("selected_many", count=selected)
+    return f"{text} · " + t("proton_different", count=different) if different else text
+
+
+def short_proton_labels(versions: list, latest) -> dict[str, str]:
+    """What a button calls each Proton version, by name. Builds of the same version, e.g. for
+    other processors, go by their name instead, except for the latest Proton-CachyOS."""
+    labels = {version.name: version.short_label for version in versions}
+    if latest:
+        for name, label in labels.items():
+            if label == latest.short_label and name != latest.name:
+                labels[name] = name
+    return labels
 
 
 def proton_choices(versions: list, latest, wanted: str) -> tuple[dict[str, str], str, dict[str, str]]:
@@ -51,7 +63,7 @@ def proton_choices(versions: list, latest, wanted: str) -> tuple[dict[str, str],
     # Without a build, e.g. if its version file says none, the name tells which one it is
     choices = {"": t("proton_latest", build=latest.build or latest.name) if latest else t("proton_latest_missing")}
     choices |= {version.name: version.label for version in versions}
-    short_labels = {version.name: version.short_label for version in versions}
+    short_labels = short_proton_labels(versions, latest)
     if latest:
         short_labels[""] = latest.short_label
     # A version that was removed is replaced by the latest Proton-CachyOS

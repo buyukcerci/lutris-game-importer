@@ -122,9 +122,11 @@ class Dropdown(Gtk.MenuButton):
         short_labels: dict[str, str] | None = None,
         title: str | None = None,
         upwards: bool = False,
+        footer: Gtk.Widget | None = None,
     ) -> None:
         """'choices' maps the ID of each choice to its label in the list. The button shows that
-        of the active one, or what 'short_labels' has for it, or always the 'title'."""
+        of the active one, or what 'short_labels' has for it, or always the 'title'. 'footer'
+        is shown below the list."""
         super().__init__(valign=Gtk.Align.CENTER)
         self.on_selected = on_selected
         self.title = title
@@ -151,9 +153,15 @@ class Dropdown(Gtk.MenuButton):
         )
         scroller.add(self.list_box)
         scroller.show_all()
+        contents = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        contents.add(scroller)
+        if footer:
+            contents.add(footer)
+        contents.show()
         popover = Gtk.Popover(position=Gtk.PositionType.TOP if upwards else Gtk.PositionType.BOTTOM)
-        popover.add(scroller)
+        popover.add(contents)
         popover.connect("map", lambda _popover: self._focus_active_row())
+        popover.connect("hide", lambda _popover: self.grab_focus())  # to go on from here with the keyboard
         self.set_popover(popover)
         self.set_choices(choices, active_id, short_labels)
 
@@ -167,9 +175,20 @@ class Dropdown(Gtk.MenuButton):
         self.check_marks: dict[str, Gtk.Image] = {}
         for row in self.list_box.get_children():
             row.destroy()
-        for choice_id, label in choices.items():
-            self.list_box.add(self._create_row(choice_id, label))
-        self.list_box.show_all()
+        self._update()
+
+    def do_toggled(self) -> None:
+        # The list is only filled once it is opened, as there can be a dropdown for each of many games
+        if self.get_active() and not self.check_marks:
+            for choice_id, label in self.choices.items():
+                self.list_box.add(self._create_row(choice_id, label))
+            self.list_box.show_all()
+            self._update()
+        Gtk.MenuButton.do_toggled(self)
+
+    def show_choice(self, active_id: str | None, title: str | None = None) -> None:
+        """Show that this is chosen, or nothing, without calling on_selected."""
+        self.active_id, self.title = active_id, title
         self._update()
 
     def _create_row(self, choice_id: str, label: str) -> Gtk.ListBoxRow:

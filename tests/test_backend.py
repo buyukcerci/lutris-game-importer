@@ -73,6 +73,14 @@ class BackendTest(unittest.TestCase):
         game_id = self.lutris.add_game("Hades", "game.exe", directory=str(game.directory))
         self.assertEqual(self.backend().find_existing_game(game).id, game_id)
 
+    def test_proton_version_of_existing_games(self):
+        games = [self.candidate(name) for name in ("Hades", "Celeste", "Doom")]
+        self.lutris.add_game("Hades", games[0].directory / "game.exe", version="GE-Proton11-3")
+        self.lutris.add_game("Celeste", games[1].directory / "game.exe")
+        self.lutris.add_game("Doom", games[2].directory / "game.exe", runner="linux", version="1.0")
+        backend = self.backend()
+        self.assertEqual([backend.find_existing_game(game).proton for game in games], ["GE-Proton11-3", "", ""])
+
     def test_uninstalled_and_unknown_games_are_not_found(self):
         game = self.candidate("Hades")
         self.lutris.add_game("Hades", game.directory / "game.exe", installed=False)
@@ -101,6 +109,7 @@ class BackendTest(unittest.TestCase):
         self.assertEqual(installed.missing, "")
         self.assertEqual(self.lutris.games[0]["name"], "Hades")
         self.assertEqual(backend.find_existing_game(game).id, installed.game.id)
+        self.assertEqual(backend.find_existing_game(game).proton, "proton")
         self.assertTrue(Path(self.lutris.data_dir / "Desktop" / f"net.lutris.hades-{installed.game.id}.desktop").exists())
 
     def test_game_in_lutris_despite_failed_shortcuts(self):

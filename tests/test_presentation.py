@@ -49,6 +49,10 @@ class TextsTest(EnglishTest):
         self.assertEqual(presentation.selection_text(0, new=0), "All of them are in Lutris already")
         self.assertEqual(presentation.selection_text(2, new=0), "2 games selected")
 
+    def test_selection_with_other_proton_versions(self):
+        self.assertEqual(presentation.selection_text(4, new=4, different=1), "4 games selected · 1 with another Proton")
+        self.assertEqual(presentation.selection_text(0, new=4, different=0), "Select those you want to add")
+
     def test_initial(self):
         self.assertEqual(presentation.initial("hades"), "H")
         self.assertEqual(presentation.initial("[prototype]"), "P")
@@ -96,6 +100,17 @@ class ProtonChoicesTest(EnglishTest):
         self.assertEqual(choices[""], "Latest Proton-CachyOS (not installed)")
         self.assertEqual(chosen, "")
         self.assertNotIn("", short_labels)
+
+    def test_builds_of_the_same_version_can_be_told_apart(self):
+        other = SimpleNamespace(**{**vars(self.CACHYOS), "name": "proton-cachyos-slr-v3"})
+        self.assertEqual(
+            presentation.short_proton_labels([self.CACHYOS, other, self.GE], self.CACHYOS),
+            {
+                "proton-cachyos-slr": "Proton-CachyOS 11.0",
+                "proton-cachyos-slr-v3": "proton-cachyos-slr-v3",
+                "GE-Proton11-3": "GE-Proton11-3",
+            },
+        )
 
 
 class FolderFromUrisTest(unittest.TestCase):

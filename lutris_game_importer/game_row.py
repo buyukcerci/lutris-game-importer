@@ -14,6 +14,7 @@ gi.require_version("Gtk", "3.0")
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk, Pango  # noqa: E402
 
 from . import icons, presentation  # noqa: E402
+from .game_proton import GameProton  # noqa: E402
 from .i18n import t  # noqa: E402
 from .scanner import Executable, GameCandidate  # noqa: E402
 from .widgets import Dropdown, add_classes, icon_button, run_async, set_class, show_picture  # noqa: E402
@@ -25,7 +26,9 @@ class RowState:
 
     game: GameCandidate
     installed_executable: Path | None
+    proton: GameProton
     selected: bool
+    has_status: bool
     executable_choice: str | None  # of the dropdown, if there is one
     added: bool  # by this app since the folder was scanned
     missing: str  # see GameRow.mark_installed
@@ -41,16 +44,26 @@ class GameRow(Gtk.ListBoxRow):
     ICON_SIZE = 44
     SMALL_ICON_SIZE = 32  # for icons that would get blurry
     TEXT_MARGIN = 6  # that of the button to choose an executable, so that all texts line up
+    PROTON_WIDTH = 20  # of the longest version that is shown whole, in characters
 
     def __init__(
-        self, game: GameCandidate, installed_executable: Path | None, on_toggled: Callable[[], None]
+        self,
+        game: GameCandidate,
+        installed_executable: Path | None,
+        proton: GameProton,
+        on_changed: Callable[[], None],
     ) -> None:
-        """'installed_executable' is what the game runs in Lutris, if it's there already."""
+        """'installed_executable' is what the game runs in Lutris, if it's there already. Calls
+        on_changed once the game is selected or not, or gets another Proton version."""
         super().__init__(selectable=False)
         self.game = game
         self.installed_executable = installed_executable
+        self.proton = proton
+        self.on_changed = on_changed
+        self.narrow = False
         self.is_installed = installed_executable is not None
         self.locked = False  # while games are added
+        self.has_status = False  # since games were added
         self.waiting = False
         self.adding = False
         self.added = False
@@ -62,22 +75,32 @@ class GameRow(Gtk.ListBoxRow):
 
         box = Gtk.Box(spacing=8, margin=8, margin_end=10)
         box.pack_start(self._build_picture(), False, False, 0)
-        texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
-        texts.pack_start(self._build_title(), False, False, 0)
-        texts.pack_start(self._build_executable(), False, False, 0)
+        title, executable = self._build_title(), self._build_executable()
         # Whole, and below the executable, as another one may be what helps
         self.error_label = Gtk.Label(xalign=0, wrap=True, lines=3, ellipsize=Pango.EllipsizeMode.END, no_show_all=True)
         self.error_label.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
         self.error_label.set_margin_start(self.TEXT_MARGIN)
-        texts.pack_start(add_classes(self.error_label, "small", "bad"), False, False, 0)
-        texts.set_tooltip_text(str(game.directory))
-        box.pack_start(texts, True, True, 0)
+        self.removed_label = Gtk.Label(xalign=0, wrap=True, margin_start=self.TEXT_MARGIN, no_show_all=True)
+        # One below the other, with the Proton version to the right of them, see set_narrow()
+        self.texts = Gtk.Grid(column_spacing=8, valign=Gtk.Align.CENTER)
+        self.lines = (
+            title,
+            executable,
+            add_classes(self.error_label, "small", "bad"),
+            add_classes(self.removed_label, "small", "caution"),
+        )
+        for index, line in enumerate(self.lines):
+            line.set_hexpand(True)
+            self.texts.attach(line, 0, index, 1, 1)
+        self.texts.attach(self._build_proton(), 1, 0, 1, len(self.lines))
+        self.texts.set_tooltip_text(str(game.directory))
+        box.pack_start(self.texts, True, True, 0)
 
         self.check = add_classes(Gtk.CheckButton(active=not self.is_installed, valign=Gtk.Align.CENTER), "pick")
         self.check.set_can_focus(False)  # the row has the focus, and the space bar selects it
-        self.check.connect("toggled", lambda _check: (self.update(), on_toggled()))
+        self.check.connect("toggled", lambda _check: (self.update(), on_changed()))
         box.pack_end(self._build_mark(), False, False, 0)
-        self.status = add_classes(Gtk.Label(no_show_all=True), "small")
+        self.status = add_classes(Gtk.Label(xalign=1, no_show_all=True), "small")
         box.pack_end(self.status, False, False, 0)
         self.add(box)
         self.show_all()
@@ -137,6 +160,31 @@ class GameRow(Gtk.ListBoxRow):
             self.executable_stack.add_named(add_classes(self.dropdown, "executable"), "dropdown")
         return self.executable_stack
 
+    def _build_proton(self) -> Gtk.Widget:
+        """The game's Proton version, as a button to choose another one until the game is added."""
+        self.proton_dropdown = Dropdown({}, on_selected=self._on_proton_selected)
+        self.proton_dropdown.label.set_max_width_chars(self.PROTON_WIDTH)
+        self.proton_label = Gtk.Label(ellipsize=Pango.EllipsizeMode.MIDDLE, max_width_chars=self.PROTON_WIDTH)
+        self.proton_stack = Gtk.Stack(hhomogeneous=False, valign=Gtk.Align.CENTER, no_show_all=True)
+        for name, widget in (("dropdown", self.proton_dropdown), ("label", self.proton_label)):
+            widget.set_halign(Gtk.Align.END)
+            widget.show_all()
+            self.proton_stack.add_named(add_classes(widget, "proton"), name)
+        return self.proton_stack
+
+    def set_narrow(self, narrow: bool) -> None:
+        """In a narrow window, the Proton version is next to the executable only, as the game's name
+        needs all of the width."""
+        if narrow == self.narrow:
+            return
+        self.narrow = narrow
+        set_class(self, "narrow", narrow)
+        for line in (self.lines[0], *self.lines[2:]):
+            self.texts.child_set_property(line, "width", 2 if narrow else 1)
+        self.texts.child_set_property(self.proton_stack, "top-attach", 1 if narrow else 0)
+        self.texts.child_set_property(self.proton_stack, "height", 1 if narrow else len(self.lines))
+        self.update()
+
     def _build_mark(self) -> Gtk.Widget:
         self.mark = Gtk.Stack(valign=Gtk.Align.CENTER)
         self.mark.add_named(Gtk.Box(), "nothing")
@@ -185,7 +233,9 @@ class GameRow(Gtk.ListBoxRow):
         else:
             status = ""
         self.status.set_text(status)
-        self.status.set_visible(bool(status))
+        # Without a text as well, so that the Proton versions of all games line up. In a narrow
+        # window, the mark next to it has to do.
+        self.status.set_visible(self.has_status and not self.narrow)
         set_class(self.status, "good", self.added)
         set_class(self.status, "dim", self.adding)
 
@@ -199,6 +249,7 @@ class GameRow(Gtk.ListBoxRow):
             selectable and not self.is_installed and self.title_stack.get_visible_child_name() == "label"
         )
 
+        self._update_proton(selectable, selected or in_progress)
         self.error_label.set_text(t("game_failed", error=self.error) if self.error else "")
         self.error_label.set_tooltip_text(self.error_details or None)
         self.error_label.set_visible(bool(self.error))
@@ -208,8 +259,48 @@ class GameRow(Gtk.ListBoxRow):
         if self.missing:
             return t("shortcuts_missing") if self.missing == "shortcuts" else t("icon_missing")
         if self.installed_executable and chosen:
-            return t("proton_updated") if self.added else t("proton_will_be_updated")
+            return self.proton.update_text(self.added)
         return ""
+
+    # --- Its Proton version ---
+
+    def refresh_proton(self, versions: list, default: object, short_labels: dict[str, str]) -> None:
+        """Go by the versions there are now, unless the game was added: it keeps showing what it got."""
+        if self.added:
+            return
+        self.proton.refresh(versions, default, short_labels)
+        self.proton_dropdown.set_choices(self.proton.choices(), None)
+        self.update()
+
+    def reset_proton(self) -> None:
+        if not self.added:
+            self.proton.choose("")
+            self.update()
+
+    def _on_proton_selected(self, name: str) -> None:
+        self.proton.choose(name)
+        if self.installed_executable:
+            self.check.set_active(True)  # or the choice would come to nothing
+        self.update()
+        self.on_changed()
+
+    def _update_proton(self, selectable: bool, chosen: bool) -> None:
+        text = self.proton.text(chosen)
+        self.proton_stack.set_visible(bool(self.proton.default))
+        self.proton_stack.set_visible_child_name("dropdown" if selectable else "label")
+        # A game that stays as it is in Lutris has none of the choices
+        stays = self.proton.in_lutris and not chosen
+        self.proton_dropdown.show_choice(None if stays else self.proton.choice, text or t("proton"))
+        self.proton_dropdown.set_tooltip_text(t("proton_of_game", name=text) if text else None)
+        self.proton_label.set_text(text)
+        # The executable next to it in a narrow window is shortened instead, as its name matters less
+        whole = len(text) <= self.PROTON_WIDTH
+        for label in (self.proton_dropdown.label, self.proton_label):
+            label.set_ellipsize(Pango.EllipsizeMode.NONE if whole else Pango.EllipsizeMode.MIDDLE)
+        for widget in (self.proton_dropdown, self.proton_label):
+            set_class(widget, "different", self.proton.is_different and not stays)
+        self.removed_label.set_text(t("proton_removed", name=self.proton.removed) if self.proton.removed else "")
+        self.removed_label.set_visible(bool(self.proton.removed))
 
     def load_icon(self) -> None:
         """Show the icon of the game, or of the executable chosen, once it has been read."""
@@ -279,9 +370,10 @@ class GameRow(Gtk.ListBoxRow):
     def lock(self, locked: bool) -> None:
         """While games are added, the row can't be changed. Unlocking it ends the waiting, too."""
         self.locked = locked
+        self.has_status = True
         self.waiting = locked and self.check.get_active()
         if self.waiting:
-            self.error = self.error_details = ""
+            self.error = self.error_details = self.proton.removed = ""
         self.update()
 
     def mark_adding(self) -> None:
@@ -310,7 +402,9 @@ class GameRow(Gtk.ListBoxRow):
         return RowState(
             self.game,
             self.installed_executable,
+            self.proton,
             self.check.get_active(),
+            self.has_status,
             self.dropdown.active_id if self.dropdown else None,
             self.added,
             self.missing,
@@ -320,8 +414,9 @@ class GameRow(Gtk.ListBoxRow):
         )
 
     def restore(self, state: RowState) -> None:
-        """Show what the row with this state showed. The game and the executable it runs in
-        Lutris are given to __init__."""
+        """Show what the row with this state showed. The game, the executable it runs in Lutris
+        and its Proton version are given to __init__."""
+        self.has_status = state.has_status
         if self.dropdown and state.executable_choice is not None:
             self.dropdown.select(state.executable_choice)
         if state.added:

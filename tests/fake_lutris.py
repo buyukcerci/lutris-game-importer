@@ -24,7 +24,7 @@ class FakeLutris:
         self.shortcut_error: Exception | None = None
         self.missing_modules: set[str] = set()
 
-    def add_game(self, name, exe, installed=True, runner="wine", directory="", slug=None):
+    def add_game(self, name, exe, installed=True, runner="wine", directory="", slug=None, version=""):
         game_id = str(len(self.games) + 1)
         config_id = f"{slug or name.lower()}-{game_id}"
         self.games.append(
@@ -39,6 +39,8 @@ class FakeLutris:
             }
         )
         self.configs[config_id] = {"game": {"exe": str(exe)}} if exe else {"game": {}}
+        if version:
+            self.configs[config_id][runner] = {"version": version}
         return game_id
 
     def modules(self) -> dict[str, types.ModuleType | None]:
@@ -60,7 +62,9 @@ class FakeLutris:
                 self.game_level = fake.configs.get(game_config_id, {})
 
             def save(self):
-                fake.configs[self.game_config_id] = {"game": dict(self.raw_game_config)}
+                fake.configs[self.game_config_id] = {
+                    "game": dict(self.raw_game_config), "wine": dict(self.raw_runner_config)
+                }  # fmt: skip
 
         class Runner:
             def extract_icon(self, slug):

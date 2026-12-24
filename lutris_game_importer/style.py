@@ -173,6 +173,14 @@ window.importer.tiled decoration, window.importer.solid-csd decoration,
     background: @importer_pressed;
     color: @importer_text;
 }
+/* The Proton version of a game: only one that isn't the default stands out */
+.importer .proton { color: @importer_dim; font-size: 0.95em; }
+.importer button.proton { min-height: 28px; padding: 0 7px; border-radius: 7px; color: @importer_dim; }
+.importer label.proton { padding: 0 7px; }
+.importer row.narrow button.proton { min-height: 20px; border-radius: 6px; }
+.importer button.proton:hover, .importer button.proton:checked { background: @importer_pressed; color: @importer_text; }
+.importer .proton.different { color: @importer_text; font-weight: 600; }
+.importer row.unselected .proton.different { color: @importer_dim; }
 .importer button.rename { min-width: 24px; min-height: 22px; color: @importer_dim; opacity: 0; }
 .importer row:hover button.rename, .importer button.rename:focus { opacity: 1; }
 .importer button.rename:hover { background: @importer_pressed; color: @importer_text; }

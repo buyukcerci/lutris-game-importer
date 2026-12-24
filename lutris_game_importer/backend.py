@@ -89,6 +89,7 @@ class ExistingGame:
 
     id: str
     executable: Path
+    proton: str = ""  # the name of its Proton version, if its config says
 
 
 # What can be missing from a game that was added
@@ -155,8 +156,9 @@ def find_proton(name: str) -> ProtonVersion | None:
     return max((v for v in versions if v.is_cachyos), key=lambda v: v.sort_key, default=None)
 
 
-def installed_executables() -> list[tuple[str, Path]]:
-    """Return the ID and the real path of the executable of each installed game in Lutris.
+def installed_executables() -> list[tuple[str, Path, str]]:
+    """Return the ID, the real path of the executable and the name of the Proton version of each
+    installed game in Lutris. The name is empty if the game's config doesn't have one.
     This reads the config file of every game, so a scan does it once for all games found."""
     executables = []
     for db_game in games_db.get_games(filters={"installed": 1}):
@@ -168,21 +170,23 @@ def installed_executables() -> list[tuple[str, Path]]:
             continue
         exe_path = Path(db_game.get("directory") or "", exe).expanduser()
         if exe_path.is_absolute():
-            executables.append((db_game["id"], exe_path.resolve()))
+            wine_config = config.game_level.get("wine") if db_game["runner"] == "wine" else None
+            version = (wine_config or {}).get("version") or ""
+            executables.append((db_game["id"], exe_path.resolve(), str(version)))
     return executables
 
 
 def find_existing_game(
-    candidate: GameCandidate, executables: list[tuple[str, Path]] | None = None
+    candidate: GameCandidate, executables: list[tuple[str, Path, str]] | None = None
 ) -> ExistingGame | None:
     """Return the installed game in Lutris that runs from the candidate's folder. 'executables'
     is what installed_executables() returns, which is read again if it isn't given."""
     directory = candidate.directory.resolve()
     if executables is None:
         executables = installed_executables()
-    for game_id, exe_path in executables:
+    for game_id, exe_path, version in executables:
         if exe_path.is_relative_to(directory):
-            return ExistingGame(game_id, candidate.directory / exe_path.relative_to(directory))
+            return ExistingGame(game_id, candidate.directory / exe_path.relative_to(directory), version)
     return None
 
 
