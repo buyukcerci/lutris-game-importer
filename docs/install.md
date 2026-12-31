@@ -1,6 +1,6 @@
 # Installation
 
-[Back to the README](../README.md)
+[Lutris Game Importer](../README.md) · **Installation** · [Usage](../README.md#usage) · [Finding games](finding-games.md) · [Troubleshooting](troubleshooting.md) · [Development](development.md)
 
 You need three things: [Lutris](#lutris), a [Proton version](#proton) and [the app](#the-app) itself.
 
