@@ -2,6 +2,8 @@
 
 # Lutris Game Importer
 
+**[Installation](docs/install.md) · [Usage](#usage) · [Finding games](docs/finding-games.md) · [Troubleshooting](docs/troubleshooting.md) · [Development](docs/development.md)**
+
 [![Tests](https://github.com/buyukcerci/lutris-game-importer/actions/workflows/tests.yml/badge.svg)](https://github.com/buyukcerci/lutris-game-importer/actions/workflows/tests.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
@@ -25,7 +27,7 @@ Games are added through Lutris' own code, so they look exactly like games you ad
 
 ## Install
 
-You need Lutris 0.5.23 or newer and a Proton version. [Installing](docs/install.md) has the command for your
+You need Lutris 0.5.23 or newer and a Proton version. [Installation](docs/install.md) has the command for your
 distribution. Then:
 
 ```sh
@@ -54,7 +56,7 @@ prefix folder, cover art from lutris.net, whether to create desktop and menu sho
 
 ## More
 
-- [Installing](docs/install.md): Lutris, Proton, the Lutris Flatpak, updating and uninstalling
+- [Installation](docs/install.md): Lutris, Proton, the Lutris Flatpak, updating and uninstalling
 - [How games are found](docs/finding-games.md): GOG, Epic, itch.io and everything else
 - [Troubleshooting](docs/troubleshooting.md): seeing the app's output and reporting a problem
 - [Translating and developing](docs/development.md): adding a language and running the tests

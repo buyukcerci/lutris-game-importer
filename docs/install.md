@@ -1,4 +1,4 @@
-# Installing
+# Installation
 
 [Back to the README](../README.md)
 
@@ -28,8 +28,14 @@ Lutris can download, or a Proton from Steam works too; choose it in the app's se
 
 ## The app
 
-The commands are [in the README](../README.md#install). `install.sh` uses your system's Lutris if it's new
-enough and the Flatpak otherwise. If you have both, `./install.sh --native` or `./install.sh --flatpak`
+```sh
+git clone https://github.com/buyukcerci/lutris-game-importer.git
+cd lutris-game-importer
+./install.sh
+```
+
+`install.sh` adds a launcher to the application menu and the desktop. It uses your system's Lutris if it's
+new enough and the Flatpak otherwise. If you have both, `./install.sh --native` or `./install.sh --flatpak`
 picks one. If Lutris is missing or too old, it tells you what to install.
 
 ## With the Lutris Flatpak

@@ -3,7 +3,7 @@
 [Back to the README](../README.md)
 
 With the Lutris Flatpak, a folder or a Proton version can be out of the app's reach.
-[Installing](install.md#with-the-lutris-flatpak) says which ones, and what to do about it.
+[Installation](install.md#with-the-lutris-flatpak) says which ones, and what to do about it.
 
 ## Seeing the app's output
 
