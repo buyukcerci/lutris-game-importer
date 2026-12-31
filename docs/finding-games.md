@@ -1,6 +1,6 @@
 # How games are found
 
-[Back to the README](../README.md)
+[Lutris Game Importer](../README.md) · [Installation](install.md) · [Usage](../README.md#usage) · **Finding games** · [Troubleshooting](troubleshooting.md) · [Development](development.md)
 
 The app uses what the store recorded about a game. If there is nothing, it guesses.
 

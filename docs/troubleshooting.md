@@ -1,6 +1,6 @@
 # Troubleshooting
 
-[Back to the README](../README.md)
+[Lutris Game Importer](../README.md) · [Installation](install.md) · [Usage](../README.md#usage) · [Finding games](finding-games.md) · **Troubleshooting** · [Development](development.md)
 
 With the Lutris Flatpak, a folder or a Proton version can be out of the app's reach.
 [Installation](install.md#with-the-lutris-flatpak) says which ones, and what to do about it.
