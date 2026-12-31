@@ -29,21 +29,15 @@ Lutris can download, or a Proton from Steam works too; choose it in the app's se
 ## The app
 
 The commands are [in the README](../README.md#install). `install.sh` uses your system's Lutris if it's new
-enough and the Flatpak otherwise. If you have both, you can pick one:
-
-```sh
-./install.sh --native
-./install.sh --flatpak
-```
-
-If Lutris is missing or too old, it tells you what to install.
+enough and the Flatpak otherwise. If you have both, `./install.sh --native` or `./install.sh --flatpak`
+picks one. If Lutris is missing or too old, it tells you what to install.
 
 ## With the Lutris Flatpak
 
 The app runs inside Lutris' Flatpak and sees what Lutris sees:
 
 - **Folders:** your home folder, `/media` and `/run/media` work out of the box. For a folder elsewhere,
-  give Lutris access first. The app tells you when a folder needs this.
+  e.g. `/mnt/games`, give Lutris access first. The app tells you when a folder needs this.
 
   ```sh
   flatpak override --user --filesystem=/mnt/games net.lutris.Lutris
